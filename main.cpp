@@ -1278,7 +1278,7 @@ public:
         if (bloomEnabled) {
             BeginTextureMode(bloomA);
             ClearBackground({ 0, 0, 0, 0 });
-            Camera2D qCam = { 0 };
+            Camera2D qCam = {};
             qCam.zoom = (float)bloomW / (float)scrW;
             BeginMode2D(qCam);
             DrawEmissiveScene(camOff, boxX, boxY);
