@@ -74,6 +74,4 @@ At the top of `main.cpp`, you will find a list of `constexpr` values. You can ea
 
 ---
 
-<div align= "center">
 <strong>A Sabtain Ali production</strong>
-</div>
