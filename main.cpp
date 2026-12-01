@@ -7,24 +7,28 @@
 #include <algorithm>
 #include <fstream>
 #include <cstdio>
+#include <cstdint>
+#include <ctime>
+#include <sstream>
 
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
 #endif
 
 constexpr float BOX_W = 600.0f;
-constexpr float BOX_H = 800.0f;
+constexpr float BOX_H = 750.0f;
 constexpr float GRAVITY = 2000.0f;
 constexpr float FIXED_DT = 1.0f / 120.0f;
 constexpr int SUBSTEPS = 8;
 constexpr float RESTITUTION = 0.2f;
 constexpr float FRICTION = 0.99f;
-constexpr float DROP_CD = 0.5f;
+constexpr float DROP_CD = 0.45f;
 
 const Color BG_COLOR = { 10, 15, 30, 255 };
 const Color PANEL_BG = { 15, 20, 40, 255 };
 const Color BOX_COLOR = { 40, 60, 100, 255 };
 const Color NEON_CYAN = { 0, 255, 255, 255 };
+const Color NEON_GOLD = { 255, 215, 0, 255 };
 
 const Color LVL_C[10] = {
     { 0, 255, 255, 255 },
@@ -179,7 +183,7 @@ void main() {
     applyWave(uWave2, uv, aspect, disp, waveGlow);
     applyWave(uWave3, uv, aspect, disp, waveGlow);
 
-    vec2 gUv = (uv + disp) * vec2(12.0, 16.0);
+    vec2 gUv = (uv + disp) * vec2(12.0, 15.0);
     vec2 cell = abs(fract(gUv - 0.5) - 0.5);
     float lineX = 1.0 - smoothstep(0.0, 0.045, cell.x);
     float lineY = 1.0 - smoothstep(0.0, 0.045, cell.y);
@@ -352,7 +356,7 @@ void main() {
     applyWave(uWave2, uv, aspect, disp, waveGlow);
     applyWave(uWave3, uv, aspect, disp, waveGlow);
 
-    vec2 gUv = (uv + disp) * vec2(12.0, 16.0);
+    vec2 gUv = (uv + disp) * vec2(12.0, 15.0);
     vec2 cell = abs(fract(gUv - 0.5) - 0.5);
     float lineX = 1.0 - smoothstep(0.0, 0.045, cell.x);
     float lineY = 1.0 - smoothstep(0.0, 0.045, cell.y);
@@ -394,15 +398,82 @@ EM_JS(int, GetTotalPlayersJS, (), {
     return window.globalTotalPlayers || 0;
 });
 
-EM_JS(void, GetRecentPlayerJS, (int index, char* buffer, int maxLen), {
+EM_JS(int, IsModalOpenJS, (), {
+    return window.neonModalOpen ? 1 : 0;
+});
+
+EM_JS(int, GetUtcDateSeedJS, (), {
+    var d = new Date();
+    return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+});
+
+EM_JS(int, GetBoardCountJS, (int isDaily), {
+    var arr = isDaily ? window.globalDailyBoard : window.globalClassicBoard;
+    return arr ? arr.length : 0;
+});
+
+EM_JS(int, GetBoardEntryJS, (int isDaily, int index, char* nameBuf, int maxLen, int* outIsSelf), {
+    var arr = isDaily ? window.globalDailyBoard : window.globalClassicBoard;
     var name = "";
-    if (window.globalRecentPlayers && window.globalRecentPlayers.length > index) {
-        name = window.globalRecentPlayers[index] || "";
+    var score = 0;
+    var isSelf = 0;
+    if (arr && arr.length > index) {
+        name = arr[index].name || "";
+        score = arr[index].score || 0;
+        if (window.neonPlayerId && arr[index].id === window.neonPlayerId) isSelf = 1;
     }
     for (var i = 0; i < name.length && i < maxLen - 1; i++) {
-        HEAP8[buffer + i] = name.charCodeAt(i);
+        HEAP8[nameBuf + i] = name.charCodeAt(i);
     }
-    HEAP8[buffer + Math.min(name.length, maxLen - 1)] = 0;
+    HEAP8[nameBuf + Math.min(name.length, maxLen - 1)] = 0;
+    HEAP32[outIsSelf >> 2] = isSelf;
+    return score;
+});
+
+EM_JS(void, GetTickerEntryJS, (int index, char* buf, int maxLen), {
+    var txt = "";
+    if (window.globalTicker && window.globalTicker.length > index) {
+        txt = window.globalTicker[index] || "";
+    }
+    for (var i = 0; i < txt.length && i < maxLen - 1; i++) {
+        HEAP8[buf + i] = txt.charCodeAt(i);
+    }
+    HEAP8[buf + Math.min(txt.length, maxLen - 1)] = 0;
+});
+
+EM_JS(void, SubmitScoreJS, (int isDaily, int score), {
+    if (window.submitLeaderboardScore) window.submitLeaderboardScore(isDaily !== 0, score);
+});
+
+EM_JS(void, PushMergeTickerJS, (int tier), {
+    if (window.pushMergeTicker) window.pushMergeTicker(tier);
+});
+
+EM_JS(void, SaveStorageJS, (const char* keyPtr, const char* valPtr), {
+    try {
+        localStorage.setItem(UTF8ToString(keyPtr), UTF8ToString(valPtr));
+    } catch (e) {}
+});
+
+EM_JS(int, LoadStorageJS, (const char* keyPtr, char* outBuf, int maxLen), {
+    try {
+        var v = localStorage.getItem(UTF8ToString(keyPtr));
+        if (!v) return 0;
+        var len = Math.min(v.length, maxLen - 1);
+        for (var i = 0; i < len; i++) {
+            HEAP8[outBuf + i] = v.charCodeAt(i);
+        }
+        HEAP8[outBuf + len] = 0;
+        return len;
+    } catch (e) {
+        return 0;
+    }
+});
+
+EM_JS(void, RemoveStorageJS, (const char* keyPtr), {
+    try {
+        localStorage.removeItem(UTF8ToString(keyPtr));
+    } catch (e) {}
 });
 
 EM_JS(float, GetSafeInsetTopJS, (), {
@@ -417,6 +488,10 @@ EM_JS(void, PlayDropSfxJS, (int lvl), {
     if (window.NeonAudio) window.NeonAudio.playDrop(lvl);
 });
 
+EM_JS(void, PlaySwapSfxJS, (), {
+    if (window.NeonAudio) window.NeonAudio.playSwap();
+});
+
 EM_JS(void, PlayCollisionSfxJS, (float speed, int lvl), {
     if (window.NeonAudio) window.NeonAudio.playCollision(speed, lvl);
 });
@@ -427,10 +502,6 @@ EM_JS(void, PlayMergeSfxJS, (int lvl, int combo), {
 
 EM_JS(void, PlaySupernovaSfxJS, (), {
     if (window.NeonAudio) window.NeonAudio.playSupernova();
-});
-
-EM_JS(void, PlayDangerSfxJS, (float intensity), {
-    if (window.NeonAudio) window.NeonAudio.playDanger(intensity);
 });
 
 EM_JS(void, PlayGameOverSfxJS, (), {
@@ -472,23 +543,93 @@ EM_JS(void, RenderSystemFontJS, (const char* textPtr, int fontSize, int bold, in
 });
 #else
 int GetTotalPlayersJS() { return 1204; }
-void GetRecentPlayerJS(int index, char* buffer, int maxLen) {
-    std::vector<std::string> mock = {"Sabtain05", "NeonKing", "ShapeMaster", "VercelDev", "Player_992"};
-    std::string name = (index < 5) ? mock[index] : "";
-    snprintf(buffer, maxLen, "%s", name.c_str());
+int IsModalOpenJS() { return 0; }
+int GetUtcDateSeedJS() {
+    std::time_t now = std::time(nullptr);
+    std::tm* g = std::gmtime(&now);
+    return (g->tm_year + 1900) * 10000 + (g->tm_mon + 1) * 100 + g->tm_mday;
+}
+int GetBoardCountJS(int) { return 5; }
+int GetBoardEntryJS(int, int index, char* nameBuf, int maxLen, int* outIsSelf) {
+    static const char* names[5] = { "Sabtain05", "NeonKing", "ShapeMaster", "VercelDev", "Player_992" };
+    static const int scores[5] = { 18420, 14100, 11250, 8940, 6210 };
+    if (index < 0 || index >= 5) { nameBuf[0] = 0; *outIsSelf = 0; return 0; }
+    snprintf(nameBuf, maxLen, "%s", names[index]);
+    *outIsSelf = (index == 0) ? 1 : 0;
+    return scores[index];
+}
+void GetTickerEntryJS(int index, char* buf, int maxLen) {
+    static const char* items[3] = { "Sabtain05 forged Tier 9!", "NeonKing forged Tier 8!", "Maya hit SUPERNOVA!" };
+    if (index >= 0 && index < 3) snprintf(buf, maxLen, "%s", items[index]);
+    else buf[0] = 0;
+}
+void SubmitScoreJS(int, int) {}
+void PushMergeTickerJS(int) {}
+void SaveStorageJS(const char* key, const char* val) {
+    std::ofstream f(std::string(key) + ".dat");
+    if (f.is_open()) f << val;
+}
+int LoadStorageJS(const char* key, char* outBuf, int maxLen) {
+    std::ifstream f(std::string(key) + ".dat");
+    if (!f.is_open()) return 0;
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    int len = std::min((int)s.size(), maxLen - 1);
+    for (int i = 0; i < len; i++) outBuf[i] = s[i];
+    outBuf[len] = 0;
+    return len;
+}
+void RemoveStorageJS(const char* key) {
+    std::remove((std::string(key) + ".dat").c_str());
 }
 float GetSafeInsetTopJS() { return 0.0f; }
 float GetSafeInsetBottomJS() { return 0.0f; }
 void PlayDropSfxJS(int) {}
+void PlaySwapSfxJS() {}
 void PlayCollisionSfxJS(float, int) {}
 void PlayMergeSfxJS(int, int) {}
 void PlaySupernovaSfxJS() {}
-void PlayDangerSfxJS(float) {}
 void PlayGameOverSfxJS() {}
 static int desktopMuted = 0;
 int IsAudioMutedJS() { return desktopMuted; }
 int ToggleAudioMuteJS() { desktopMuted = desktopMuted ? 0 : 1; return desktopMuted; }
 #endif
+
+struct Xoshiro128 {
+    uint32_t s[4] = { 0x12345678u, 0x9ABCDEF0u, 0xFEDCBA98u, 0x76543210u };
+
+    static uint32_t SplitMix32(uint32_t& x) {
+        uint32_t z = (x += 0x9E3779B9u);
+        z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+        z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+        return z ^ (z >> 16);
+    }
+
+    static uint32_t RotL(uint32_t x, int k) {
+        return (x << k) | (x >> (32 - k));
+    }
+
+    void Seed(uint32_t seed) {
+        uint32_t x = seed;
+        for (int i = 0; i < 4; i++) s[i] = SplitMix32(x);
+    }
+
+    uint32_t Next() {
+        uint32_t res = RotL(s[0] + s[3], 7) + s[0];
+        uint32_t t = s[1] << 9;
+        s[2] ^= s[0];
+        s[3] ^= s[1];
+        s[1] ^= s[2];
+        s[0] ^= s[3];
+        s[2] ^= t;
+        s[3] = RotL(s[3], 11);
+        return res;
+    }
+
+    int NextInt(int lo, int hi) {
+        uint32_t span = (uint32_t)(hi - lo + 1);
+        return lo + (int)(Next() % span);
+    }
+};
 
 class SystemFontRenderer {
     std::unordered_map<std::string, Texture2D> cache;
@@ -511,6 +652,7 @@ class SystemFontRenderer {
         }
         return it->second;
 #else
+        (void)ch; (void)size; (void)bold;
         return Texture2D{};
 #endif
     }
@@ -554,6 +696,7 @@ public:
             curX += fmax(2.0f, (float)g.width - 7.0f);
         }
 #else
+        (void)bold;
         int w = MeasureText(text.c_str(), size);
         float drawX = center ? (x - w * 0.5f) : x;
         DrawText(text.c_str(), (int)drawX, (int)y, size, color);
@@ -566,7 +709,7 @@ public:
         std::string key = std::to_string(size) + (bold ? "B:" : "R:") + text;
         auto it = cache.find(key);
         if (it == cache.end()) {
-            if (cache.size() > 320) Clear();
+            if (cache.size() > 360) Clear();
             int w = 0, h = 0;
             unsigned char* pixels = nullptr;
             RenderSystemFontJS(text.c_str(), size, bold ? 1 : 0, &w, &h, &pixels);
@@ -581,6 +724,7 @@ public:
         float drawY = y - (tex.height - size) * 0.5f;
         DrawTexture(tex, (int)drawX, (int)drawY, color);
 #else
+        (void)bold;
         int w = MeasureText(text.c_str(), size);
         float drawX = center ? (x - w * 0.5f) : x;
         DrawText(text.c_str(), (int)drawX, (int)y, size, color);
@@ -595,6 +739,7 @@ struct Circle {
     int lvl;
     float r, m;
     bool dead;
+    bool armed;
     float scaleAnim;
     float angle;
     float angVel;
@@ -631,6 +776,10 @@ struct MergeEvent {
 class Game {
 public:
     State state = TITLE;
+    bool isDailyMode = false;
+    int activeDaySeed = 0;
+    Xoshiro128 rng;
+
     std::vector<Circle> circles;
     std::vector<Particle> particles;
     std::vector<Shockwave> shockwaves;
@@ -677,13 +826,18 @@ public:
 
     int currentLvl = 0;
     int nextLvl = 0;
+    int holdLvl = -1;
+    bool canHold = true;
+    int maxTierReached = 0;
+
     float dropTimer = 0.0f;
     float hitstopTimer = 0.0f;
     int score = 0;
-    int highScore = 0;
+    int highScoreClassic = 0;
+    int highScoreDaily = 0;
     int combo = 0;
     float comboTimer = 0.0f;
-    float dangerTimer = 0.0f;
+    float dangerGlow = 0.0f;
     float screenShake = 0.0f;
     float acc = 0.0f;
 
@@ -714,10 +868,16 @@ public:
 
         locBlurDir = GetShaderLocation(blurShader, "uDir");
 
+        activeDaySeed = GetUtcDateSeedJS();
         UpdateViewportMetrics(true);
-        LoadScore();
-        currentLvl = GetRandomValue(0, 4);
-        nextLvl = GetRandomValue(0, 4);
+        LoadScores();
+        SeedForMode();
+        currentLvl = rng.NextInt(0, 4);
+        nextLvl = rng.NextInt(0, 4);
+
+        if (LoadBoardState()) {
+            state = PLAYING;
+        }
     }
 
     ~Game() {
@@ -728,6 +888,23 @@ public:
         UnloadShader(bgShader);
         UnloadShader(blurShader);
         UnloadTexture(whiteTex);
+    }
+
+    int& ActiveHighScore() {
+        return isDailyMode ? highScoreDaily : highScoreClassic;
+    }
+
+    std::string BoardStorageKey() const {
+        return isDailyMode ? "neon_board_daily" : "neon_board_classic";
+    }
+
+    void SeedForMode() {
+        activeDaySeed = GetUtcDateSeedJS();
+        if (isDailyMode) {
+            rng.Seed((uint32_t)activeDaySeed ^ 0x51A7F3C1u);
+        } else {
+            rng.Seed((uint32_t)std::time(nullptr) ^ (uint32_t)(GetTime() * 100000.0) ^ 0x9E3779B9u);
+        }
     }
 
     void UpdateViewportMetrics(bool forceInit = false) {
@@ -741,7 +918,7 @@ public:
 
         if (nowPortrait) {
             float aspect = (float)winH / (float)winW;
-            newH = (int)Clamp(720.0f * aspect, 1140.0f, 1620.0f);
+            newH = (int)Clamp(720.0f * aspect, 1180.0f, 1640.0f);
         }
 
         float scale = fmin((float)winW / newW, (float)winH / newH);
@@ -769,30 +946,152 @@ public:
     }
 
     float GetBoxX() const { return (720.0f - BOX_W) * 0.5f; }
-    float GetBoxY() const { return topPad + 105.0f; }
-    float GetDangerY() const { return GetBoxY() + 80.0f; }
+    float GetBoxY() const { return topPad + 122.0f; }
+    float GetDangerY() const { return GetBoxY() + 88.0f; }
 
-    Rectangle GetMuteBtnRect() const {
-        return { 468.0f, topPad + 22.0f, 92.0f, 34.0f };
+    Rectangle GetModeBtnRect() const { return { 296.0f, topPad + 14.0f, 106.0f, 32.0f }; }
+    Rectangle GetMuteBtnRect() const { return { 410.0f, topPad + 14.0f, 88.0f, 32.0f }; }
+    Rectangle GetHoldBtnRect() const { return { 516.0f, topPad + 12.0f, 84.0f, 82.0f }; }
+    Rectangle GetNextBoxRect() const { return { 610.0f, topPad + 12.0f, 84.0f, 82.0f }; }
+
+    void LoadScores() {
+        char buf[64] = { 0 };
+        if (LoadStorageJS("neon_high_classic", buf, 64) > 0) {
+            highScoreClassic = std::max(0, atoi(buf));
+        }
+        std::string dailyKey = "neon_high_daily_" + std::to_string(activeDaySeed);
+        if (LoadStorageJS(dailyKey.c_str(), buf, 64) > 0) {
+            highScoreDaily = std::max(0, atoi(buf));
+        }
     }
 
-    void LoadScore() {
-#if !defined(PLATFORM_WEB)
-        std::ifstream f("highscore.dat");
-        if (f.is_open()) f >> highScore;
-#endif
+    void SaveScores() {
+        SaveStorageJS("neon_high_classic", std::to_string(highScoreClassic).c_str());
+        std::string dailyKey = "neon_high_daily_" + std::to_string(activeDaySeed);
+        SaveStorageJS(dailyKey.c_str(), std::to_string(highScoreDaily).c_str());
     }
 
-    void SaveScore() {
-#if !defined(PLATFORM_WEB)
-        std::ofstream f("highscore.dat");
-        if (f.is_open()) f << highScore;
-#endif
+    void SaveBoardState() {
+        if (state != PLAYING) return;
+        std::ostringstream oss;
+        oss << activeDaySeed << "|" << score << "|" << currentLvl << "|" << nextLvl << "|"
+            << holdLvl << "|" << (canHold ? 1 : 0) << "|" << maxTierReached << "|"
+            << rng.s[0] << "|" << rng.s[1] << "|" << rng.s[2] << "|" << rng.s[3] << "|"
+            << circles.size() << "|";
+        float boxX = GetBoxX();
+        float boxY = GetBoxY();
+        for (const auto& c : circles) {
+            if (c.dead) continue;
+            oss << (c.p.x - boxX) << "," << (c.p.y - boxY) << ","
+                << c.v.x << "," << c.v.y << ","
+                << c.lvl << "," << c.angle << "," << c.angVel << "," << (c.armed ? 1 : 0) << ";";
+        }
+        std::string key = BoardStorageKey();
+        SaveStorageJS(key.c_str(), oss.str().c_str());
+    }
+
+    void ClearBoardState() {
+        std::string key = BoardStorageKey();
+        RemoveStorageJS(key.c_str());
+    }
+
+    bool LoadBoardState() {
+        char buf[8192] = { 0 };
+        std::string key = BoardStorageKey();
+        if (LoadStorageJS(key.c_str(), buf, 8192) <= 0) return false;
+
+        std::string data(buf);
+        std::vector<std::string> parts;
+        std::stringstream ss(data);
+        std::string item;
+        while (std::getline(ss, item, '|')) parts.push_back(item);
+        if (parts.size() < 13) return false;
+
+        int savedDay = atoi(parts[0].c_str());
+        if (isDailyMode && savedDay != activeDaySeed) {
+            ClearBoardState();
+            return false;
+        }
+
+        int savedCount = atoi(parts[11].c_str());
+        if (savedCount <= 0 || savedCount > 120) return false;
+
+        circles.clear();
+        float boxX = GetBoxX();
+        float boxY = GetBoxY();
+        std::stringstream cs(parts[12]);
+        std::string entry;
+        while (std::getline(cs, entry, ';')) {
+            if (entry.empty()) continue;
+            float rx = 0, ry = 0, vx = 0, vy = 0, ang = 0, angV = 0;
+            int lvl = 0, armedInt = 1;
+            if (sscanf(entry.c_str(), "%f,%f,%f,%f,%d,%f,%f,%d", &rx, &ry, &vx, &vy, &lvl, &ang, &angV, &armedInt) == 8) {
+                if (lvl >= 0 && lvl < 10) {
+                    circles.push_back({
+                        { boxX + rx, boxY + ry },
+                        { vx, vy },
+                        lvl,
+                        LVL_R[lvl],
+                        LVL_R[lvl] * LVL_R[lvl],
+                        false,
+                        armedInt != 0,
+                        1.0f,
+                        ang,
+                        angV,
+                        0.0f,
+                        0.0f
+                    });
+                }
+            }
+        }
+        if (circles.empty()) return false;
+
+        score = std::max(0, atoi(parts[1].c_str()));
+        currentLvl = Clamp((float)atoi(parts[2].c_str()), 0.0f, 4.0f);
+        nextLvl = Clamp((float)atoi(parts[3].c_str()), 0.0f, 4.0f);
+        holdLvl = atoi(parts[4].c_str());
+        if (holdLvl < -1 || holdLvl > 4) holdLvl = -1;
+        canHold = atoi(parts[5].c_str()) != 0;
+        maxTierReached = Clamp((float)atoi(parts[6].c_str()), 0.0f, 9.0f);
+        rng.s[0] = (uint32_t)strtoul(parts[7].c_str(), nullptr, 10);
+        rng.s[1] = (uint32_t)strtoul(parts[8].c_str(), nullptr, 10);
+        rng.s[2] = (uint32_t)strtoul(parts[9].c_str(), nullptr, 10);
+        rng.s[3] = (uint32_t)strtoul(parts[10].c_str(), nullptr, 10);
+        return true;
     }
 
     void AdvanceQueue() {
         currentLvl = nextLvl;
-        nextLvl = GetRandomValue(0, 4);
+        nextLvl = rng.NextInt(0, 4);
+    }
+
+    void DoHoldSwap() {
+        if (state != PLAYING || !canHold) return;
+        canHold = false;
+        PlaySwapSfxJS();
+        if (holdLvl < 0) {
+            holdLvl = currentLvl;
+            AdvanceQueue();
+        } else {
+            std::swap(currentLvl, holdLvl);
+        }
+        SaveBoardState();
+    }
+
+    void SwitchMode(bool daily) {
+        if (isDailyMode == daily) return;
+        if (state == PLAYING) SaveBoardState();
+        isDailyMode = daily;
+        activeDaySeed = GetUtcDateSeedJS();
+        LoadScores();
+        particles.clear();
+        shockwaves.clear();
+        texts.clear();
+        if (LoadBoardState()) {
+            state = PLAYING;
+        } else {
+            Reset();
+        }
     }
 
     void SpawnParticles(Vector2 p, Color c, int count, float speedScale = 1.0f) {
@@ -826,13 +1125,34 @@ public:
         score = 0;
         combo = 0;
         comboTimer = 0.0f;
-        dangerTimer = 0.0f;
+        dangerGlow = 0.0f;
         dropTimer = 0.15f;
         hitstopTimer = 0.0f;
         screenShake = 0.0f;
+        holdLvl = -1;
+        canHold = true;
+        maxTierReached = 0;
         state = PLAYING;
-        currentLvl = GetRandomValue(0, 4);
-        nextLvl = GetRandomValue(0, 4);
+        SeedForMode();
+        currentLvl = rng.NextInt(0, 4);
+        nextLvl = rng.NextInt(0, 4);
+        ClearBoardState();
+    }
+
+    void TriggerGameOver() {
+        if (state == GAMEOVER) return;
+        state = GAMEOVER;
+        dangerGlow = 1.0f;
+        screenShake = 14.0f;
+        PlayGameOverSfxJS();
+        ClearBoardState();
+        if (score > ActiveHighScore()) {
+            ActiveHighScore() = score;
+            SaveScores();
+        }
+        if (score > 0) {
+            SubmitScoreJS(isDailyMode ? 1 : 0, score);
+        }
     }
 
     float ComputeGhostY(float hoverX, float r) const {
@@ -848,7 +1168,7 @@ public:
                 if (candY < bestY) bestY = candY;
             }
         }
-        return Clamp(bestY, boxY, boxY + BOX_H - r);
+        return Clamp(bestY, boxY + 26.0f, boxY + BOX_H - r);
     }
 
     void TrackPerformance(float dt) {
@@ -871,6 +1191,8 @@ public:
         if (dt > 0.1f) dt = 0.1f;
         TrackPerformance(dt);
 
+        if (IsModalOpenJS() != 0) return;
+
         float scale = fmin((float)GetScreenWidth() / scrW, (float)GetScreenHeight() / scrH);
         int touchCount = GetTouchPointCount();
         bool isTouching = (touchCount > 0);
@@ -885,14 +1207,22 @@ public:
         bool touchReleased = (!isTouching && wasTouching);
         wasTouching = isTouching;
 
-        if (IsKeyPressed(KEY_M)) {
-            ToggleAudioMuteJS();
+        if (IsKeyPressed(KEY_M)) ToggleAudioMuteJS();
+        if (IsKeyPressed(KEY_D)) {
+            SwitchMode(!isDailyMode);
+            return;
         }
 
+        Rectangle modeRect = GetModeBtnRect();
         Rectangle muteRect = GetMuteBtnRect();
-        bool hitMute = tapPressed && CheckCollisionPointRec(vMouse, muteRect);
-        if (hitMute) {
+        Rectangle holdRect = GetHoldBtnRect();
+
+        if (tapPressed && CheckCollisionPointRec(vMouse, muteRect)) {
             ToggleAudioMuteJS();
+            return;
+        }
+        if (tapPressed && CheckCollisionPointRec(vMouse, modeRect)) {
+            SwitchMode(!isDailyMode);
             return;
         }
 
@@ -906,7 +1236,15 @@ public:
             return;
         }
 
-        if (IsKeyPressed(KEY_R)) Reset();
+        if (IsKeyPressed(KEY_R)) {
+            Reset();
+            return;
+        }
+
+        if (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT) || IsMouseButtonPressed(MOUSE_RIGHT_BUTTON) || (tapPressed && CheckCollisionPointRec(vMouse, holdRect))) {
+            DoHoldSwap();
+            return;
+        }
 
         if (screenShake > 0.0f) {
             screenShake -= dt * 55.0f;
@@ -925,17 +1263,19 @@ public:
         float dangerY = GetDangerY();
         float hoverX = Clamp(vMouse.x, boxX + LVL_R[currentLvl] + 5, boxX + BOX_W - LVL_R[currentLvl] - 5);
 
+        bool onTopControls = CheckCollisionPointRec(vMouse, muteRect) || CheckCollisionPointRec(vMouse, modeRect) || CheckCollisionPointRec(vMouse, holdRect);
         float maxPlayY = boxY + BOX_H + 20.0f;
-        bool inPlayZone = isPortrait ? (vMouse.y >= topPad + 60.0f && vMouse.y <= maxPlayY) : (vMouse.x < 720.0f && vMouse.y >= topPad + 60.0f);
+        bool inPlayZone = isPortrait ? (vMouse.y >= topPad + 95.0f && vMouse.y <= maxPlayY) : (vMouse.x < 720.0f && vMouse.y >= topPad + 95.0f);
 
         bool triggerDrop = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) || touchReleased;
-        if (triggerDrop && dropTimer <= 0.0f && inPlayZone && !CheckCollisionPointRec(vMouse, muteRect)) {
+        if (triggerDrop && dropTimer <= 0.0f && inPlayZone && !onTopControls) {
             circles.push_back({
-                { hoverX, boxY - LVL_R[currentLvl] },
+                { hoverX, boxY + 26.0f },
                 { 0, 0 },
                 currentLvl,
                 LVL_R[currentLvl],
                 LVL_R[currentLvl] * LVL_R[currentLvl],
+                false,
                 false,
                 0.0f,
                 0.0f,
@@ -943,9 +1283,12 @@ public:
                 0.18f,
                 0.25f
             });
+            if (currentLvl > maxTierReached) maxTierReached = currentLvl;
             PlayDropSfxJS(currentLvl);
             dropTimer = DROP_CD;
+            canHold = true;
             AdvanceQueue();
+            SaveBoardState();
         }
 
         if (hitstopTimer > 0.0f) {
@@ -958,41 +1301,40 @@ public:
             }
         }
 
-        bool danger = false;
+        float closestDist = 999.0f;
+        bool hitRedLine = false;
         for (auto& c : circles) {
             if (c.scaleAnim < 1.0f) {
                 c.scaleAnim += dt * 6.5f;
                 if (c.scaleAnim > 1.0f) c.scaleAnim = 1.0f;
             }
-            if (c.squash > 0.001f) {
-                c.squash *= expf(-12.0f * dt);
-            } else {
-                c.squash = 0.0f;
-            }
-            if (c.flash > 0.001f) {
-                c.flash *= expf(-9.0f * dt);
-            } else {
-                c.flash = 0.0f;
-            }
-            if (!c.dead && c.p.y - c.r < dangerY && c.v.y > -50.0f && c.v.y < 50.0f && c.p.y > boxY) {
-                danger = true;
+            if (c.squash > 0.001f) c.squash *= expf(-12.0f * dt);
+            else c.squash = 0.0f;
+
+            if (c.flash > 0.001f) c.flash *= expf(-9.0f * dt);
+            else c.flash = 0.0f;
+
+            if (!c.dead) {
+                if (!c.armed && (c.p.y - c.r > dangerY + 4.0f)) {
+                    c.armed = true;
+                }
+                if (c.armed) {
+                    float distToLine = (c.p.y - c.r) - dangerY;
+                    if (distToLine < closestDist) closestDist = distToLine;
+                    if (c.p.y - c.r <= dangerY) {
+                        hitRedLine = true;
+                    }
+                }
             }
         }
 
-        if (danger) {
-            dangerTimer += dt;
-            PlayDangerSfxJS(dangerTimer / 2.0f);
-            if (dangerTimer > 2.0f) {
-                state = GAMEOVER;
-                PlayGameOverSfxJS();
-                if (score > highScore) {
-                    highScore = score;
-                    SaveScore();
-                }
-            }
-        } else {
-            dangerTimer = 0.0f;
+        if (hitRedLine) {
+            TriggerGameOver();
+            return;
         }
+
+        float targetGlow = Clamp(1.0f - closestDist / 120.0f, 0.0f, 1.0f);
+        dangerGlow = Lerp(dangerGlow, targetGlow, dt * 8.0f);
 
         float drag = expf(-2.6f * dt);
         for (auto& p : particles) {
@@ -1062,6 +1404,7 @@ public:
                     c.p.y = boxY + BOX_H - c.r;
                     c.v.y *= -RESTITUTION;
                     c.v.x *= FRICTION;
+                    c.armed = true;
                     c.angVel = Lerp(c.angVel, c.v.x / fmax(c.r, 12.0f), 0.15f);
                     if (imp > 95.0f) {
                         c.squash = fmin(0.26f, imp / 1300.0f);
@@ -1082,6 +1425,9 @@ public:
                     if (dist2 < rSum * rSum) {
                         float dist = sqrtf(dist2);
                         if (dist == 0.0f) dist = 0.1f;
+
+                        circles[i].armed = true;
+                        circles[j].armed = true;
 
                         if (circles[i].lvl == circles[j].lvl) {
                             circles[i].dead = true;
@@ -1140,41 +1486,53 @@ public:
 
         circles.erase(std::remove_if(circles.begin(), circles.end(), [](const Circle& c) { return c.dead; }), circles.end());
 
-        for (const auto& m : merges) {
-            combo++;
-            comboTimer = 1.15f;
-            int pts = m.nextLvl * m.nextLvl * 10 * combo;
-            score += pts;
+        if (!merges.empty()) {
+            for (const auto& m : merges) {
+                combo++;
+                comboTimer = 1.15f;
+                int pts = m.nextLvl * m.nextLvl * 10 * combo;
+                score += pts;
 
-            Color mCol = LVL_C[std::min(m.nextLvl - 1, 9)];
-            SpawnParticles(m.p, mCol, 18 + m.nextLvl * 3, 1.0f + m.nextLvl * 0.06f);
-            SpawnShockwave(m.p, LVL_R[std::min(m.nextLvl, 9)] * 2.5f + 40.0f, mCol, 0.42f + m.nextLvl * 0.03f);
-            AddText(m.p, "+" + std::to_string(pts) + (combo > 1 ? " (x" + std::to_string(combo) + ")" : ""), mCol);
+                Color mCol = LVL_C[std::min(m.nextLvl - 1, 9)];
+                SpawnParticles(m.p, mCol, 18 + m.nextLvl * 3, 1.0f + m.nextLvl * 0.06f);
+                SpawnShockwave(m.p, LVL_R[std::min(m.nextLvl, 9)] * 2.5f + 40.0f, mCol, 0.42f + m.nextLvl * 0.03f);
+                AddText(m.p, "+" + std::to_string(pts) + (combo > 1 ? " (x" + std::to_string(combo) + ")" : ""), mCol);
 
-            if (m.nextLvl >= 6 || combo >= 3) {
-                hitstopTimer = fmax(hitstopTimer, 0.038f);
-            }
-            if (m.nextLvl >= 7) {
-                screenShake += (m.nextLvl - 6) * 4.5f;
+                if (m.nextLvl >= 6 || combo >= 3) {
+                    hitstopTimer = fmax(hitstopTimer, 0.038f);
+                }
+                if (m.nextLvl >= 7) {
+                    screenShake += (m.nextLvl - 6) * 4.5f;
+                    PushMergeTickerJS(m.nextLvl + 1);
+                }
+
+                if (m.nextLvl < 10) {
+                    if (m.nextLvl > maxTierReached) maxTierReached = m.nextLvl;
+                    PlayMergeSfxJS(m.nextLvl, combo);
+                    Vector2 avgV = Vector2Scale(Vector2Add(m.v1, m.v2), 0.5f);
+                    avgV.y -= 220.0f;
+                    circles.push_back({
+                        m.p, avgV, m.nextLvl, LVL_R[m.nextLvl], LVL_R[m.nextLvl] * LVL_R[m.nextLvl],
+                        false, true, 0.25f, 0.0f, GetRandomValue(-20, 20) * 0.08f, 0.28f, 0.95f
+                    });
+                } else {
+                    maxTierReached = 9;
+                    PlaySupernovaSfxJS();
+                    hitstopTimer = 0.065f;
+                    screenShake += 22.0f;
+                    score += 10000;
+                    AddText(m.p, "SUPERNOVA! +10000", WHITE);
+                    SpawnParticles(m.p, WHITE, 64, 1.6f);
+                    SpawnShockwave(m.p, 380.0f, NEON_CYAN, 0.75f);
+                }
             }
 
-            if (m.nextLvl < 10) {
-                PlayMergeSfxJS(m.nextLvl, combo);
-                Vector2 avgV = Vector2Scale(Vector2Add(m.v1, m.v2), 0.5f);
-                avgV.y -= 250.0f;
-                circles.push_back({
-                    m.p, avgV, m.nextLvl, LVL_R[m.nextLvl], LVL_R[m.nextLvl] * LVL_R[m.nextLvl],
-                    false, 0.25f, 0.0f, GetRandomValue(-20, 20) * 0.08f, 0.28f, 0.95f
-                });
-            } else {
-                PlaySupernovaSfxJS();
-                hitstopTimer = 0.065f;
-                screenShake += 22.0f;
-                score += 10000;
-                AddText(m.p, "SUPERNOVA! +10000", WHITE);
-                SpawnParticles(m.p, WHITE, 64, 1.6f);
-                SpawnShockwave(m.p, 380.0f, NEON_CYAN, 0.75f);
+            if (score > ActiveHighScore()) {
+                ActiveHighScore() = score;
+                SaveScores();
+                SubmitScoreJS(isDailyMode ? 1 : 0, score);
             }
+            SaveBoardState();
         }
     }
 
@@ -1216,7 +1574,7 @@ public:
         }
         if (state == PLAYING && dropTimer <= 0.0f) {
             float hoverX = Clamp(vMouse.x, boxX + LVL_R[currentLvl] + 5, boxX + BOX_W - LVL_R[currentLvl] - 5);
-            DrawOrbSDF({ hoverX + camOff.x, boxY - LVL_R[currentLvl] + camOff.y - 12 }, LVL_R[currentLvl], currentLvl, 1.0f, (float)GetTime() * 0.8f, 0.0f, 0.1f, true, 1.0f);
+            DrawOrbSDF({ hoverX + camOff.x, boxY + 26.0f + camOff.y }, LVL_R[currentLvl], currentLvl, 1.0f, (float)GetTime() * 0.8f, 0.0f, 0.1f, true, 1.0f);
         }
 
         BeginBlendMode(BLEND_ADDITIVE);
@@ -1235,10 +1593,9 @@ public:
     void DrawReactiveBox(Vector2 camOff, float boxX, float boxY) {
         float t = (float)GetTime();
         float res[2] = { BOX_W, BOX_H };
-        float dangerNorm = Clamp(dangerTimer / 2.0f, 0.0f, 1.0f);
         SetShaderValue(bgShader, locBgTime, &t, SHADER_UNIFORM_FLOAT);
         SetShaderValue(bgShader, locBgRes, res, SHADER_UNIFORM_VEC2);
-        SetShaderValue(bgShader, locBgDanger, &dangerNorm, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(bgShader, locBgDanger, &dangerGlow, SHADER_UNIFORM_FLOAT);
 
         for (int i = 0; i < 4; i++) {
             float w[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1262,6 +1619,40 @@ public:
             WHITE
         );
         EndShaderMode();
+    }
+
+    void DrawNextRival(float x, float y) {
+        int count = GetBoardCountJS(isDailyMode ? 1 : 0);
+        std::string rivalName;
+        int rivalScore = 0;
+        for (int i = count - 1; i >= 0; i--) {
+            char nb[32] = { 0 };
+            int isSelf = 0;
+            int sc = GetBoardEntryJS(isDailyMode ? 1 : 0, i, nb, 32, &isSelf);
+            if (!isSelf && sc > score) {
+                rivalName = nb;
+                rivalScore = sc;
+                break;
+            }
+        }
+        if (!rivalName.empty()) {
+            std::string label = "RIVAL: +" + std::to_string(rivalScore - score) + " to pass " + rivalName;
+            font.Draw(label, x, y, 14, NEON_GOLD, false, true);
+        } else if (score > 0 && count > 0) {
+            font.Draw("RANK #1 IN ARENA!", x, y, 14, NEON_CYAN, false, true);
+        }
+    }
+
+    void DrawEvolutionRing(float boxX, float boxY) {
+        float ringY = boxY + BOX_H + 24.0f;
+        float startX = boxX + 28.0f;
+        float stepX = (BOX_W - 56.0f) / 9.0f;
+        for (int i = 0; i < 10; i++) {
+            float cx = startX + i * stepX;
+            float r = 7.0f + i * 0.95f;
+            float alpha = (i <= maxTierReached) ? 1.0f : 0.25f;
+            DrawOrbSDF({ cx, ringY }, r, i, 1.0f, (float)GetTime() * (i <= maxTierReached ? 0.5f : 0.0f), 0.0f, 0.0f, false, alpha);
+        }
     }
 
     void Draw() {
@@ -1319,24 +1710,19 @@ public:
 
         DrawRectangleRounded({ boxX + camOff.x - 5, boxY + camOff.y - 5, BOX_W + 10, BOX_H + 10 }, 0.04f, 8, BOX_COLOR);
         DrawReactiveBox(camOff, boxX, boxY);
-        DrawRectangleLinesEx({ boxX + camOff.x - 2, boxY + camOff.y - 2, BOX_W + 4, BOX_H + 4 }, 2.0f, Fade(NEON_CYAN, 0.45f));
+        DrawRectangleLinesEx({ boxX + camOff.x - 2, boxY + camOff.y - 2, BOX_W + 4, BOX_H + 4 }, 2.0f, Fade(isDailyMode ? NEON_GOLD : NEON_CYAN, 0.5f));
 
-        float dangerAlpha = 0.4f + 0.45f * sinf((float)GetTime() * (dangerTimer > 0.0f ? 12.0f : 4.0f));
-        for (float dx = 0.0f; dx < BOX_W; dx += 24.0f) {
-            float segEnd = fmin(dx + 14.0f, BOX_W);
-            DrawLineEx({ boxX + dx + camOff.x, dangerY + camOff.y }, { boxX + segEnd + camOff.x, dangerY + camOff.y }, dangerTimer > 0.0f ? 3.0f : 2.0f, Fade(RED, dangerAlpha));
-        }
-
-        if (dangerTimer > 0.0f) {
-            float prog = Clamp(dangerTimer / 2.0f, 0.0f, 1.0f);
-            DrawRectangle((int)(boxX + camOff.x), (int)(dangerY + camOff.y - 8), (int)(BOX_W * prog), 4, RED);
+        float dangerAlpha = 0.5f + 0.45f * sinf((float)GetTime() * (4.0f + dangerGlow * 10.0f));
+        for (float dx = 0.0f; dx < BOX_W; dx += 22.0f) {
+            float segEnd = fmin(dx + 12.0f, BOX_W);
+            DrawLineEx({ boxX + dx + camOff.x, dangerY + camOff.y }, { boxX + segEnd + camOff.x, dangerY + camOff.y }, 2.5f + dangerGlow * 1.5f, Fade(RED, dangerAlpha));
         }
 
         if (state == PLAYING && dropTimer <= 0.0f) {
             float hoverX = Clamp(vMouse.x, boxX + LVL_R[currentLvl] + 5, boxX + BOX_W - LVL_R[currentLvl] - 5);
             float ghostY = ComputeGhostY(hoverX, LVL_R[currentLvl]);
             Color curCol = LVL_C[currentLvl];
-            for (float ly = boxY; ly < ghostY - LVL_R[currentLvl]; ly += 18.0f) {
+            for (float ly = boxY + 26.0f + LVL_R[currentLvl]; ly < ghostY - LVL_R[currentLvl]; ly += 18.0f) {
                 float segEnd = fmin(ly + 9.0f, ghostY - LVL_R[currentLvl]);
                 DrawLineEx({ hoverX + camOff.x, ly + camOff.y }, { hoverX + camOff.x, segEnd + camOff.y }, 2.0f, Fade(curCol, 0.38f));
             }
@@ -1348,7 +1734,7 @@ public:
         }
         if (state == PLAYING && dropTimer <= 0.0f) {
             float hoverX = Clamp(vMouse.x, boxX + LVL_R[currentLvl] + 5, boxX + BOX_W - LVL_R[currentLvl] - 5);
-            DrawOrbSDF({ hoverX + camOff.x, boxY - LVL_R[currentLvl] + camOff.y - 12 }, LVL_R[currentLvl], currentLvl, 1.0f, (float)GetTime() * 0.8f, 0.0f, 0.08f, false, 1.0f);
+            DrawOrbSDF({ hoverX + camOff.x, boxY + 26.0f + camOff.y }, LVL_R[currentLvl], currentLvl, 1.0f, (float)GetTime() * 0.8f, 0.0f, 0.08f, false, 1.0f);
         }
 
         BeginBlendMode(BLEND_ADDITIVE);
@@ -1378,19 +1764,43 @@ public:
             font.DrawDynamic(t.text, t.p.x + camOff.x, t.p.y + camOff.y, 22, Fade(t.c, t.life / t.maxLife), true, true);
         }
 
-        font.Draw("SCORE:", 24, topPad + 14.0f, 26, Fade(WHITE, 0.75f), false, true);
-        font.DrawDynamic(std::to_string(score), 132, topPad + 14.0f, 28, WHITE, false, true);
-        font.Draw("HIGH:", 24, topPad + 50.0f, 19, GRAY, false, false);
-        font.DrawDynamic(std::to_string(highScore), 86, topPad + 50.0f, 19, Fade(WHITE, 0.8f), false, false);
+        font.Draw("SCORE:", 24, topPad + 12.0f, 24, Fade(WHITE, 0.75f), false, true);
+        font.DrawDynamic(std::to_string(score), 124, topPad + 12.0f, 26, WHITE, false, true);
+        font.Draw("HIGH:", 24, topPad + 44.0f, 17, GRAY, false, false);
+        font.DrawDynamic(std::to_string(ActiveHighScore()), 80, topPad + 44.0f, 17, Fade(WHITE, 0.85f), false, false);
+        DrawNextRival(24.0f, topPad + 70.0f);
+
+        Rectangle modeRect = GetModeBtnRect();
+        Color modeCol = isDailyMode ? NEON_GOLD : NEON_CYAN;
+        DrawRectangleRounded(modeRect, 0.35f, 6, Fade(modeCol, 0.16f));
+        DrawRectangleRoundedLines(modeRect, 0.35f, 6, Fade(modeCol, 0.7f));
+        font.Draw(isDailyMode ? "DAILY" : "CLASSIC", modeRect.x + modeRect.width * 0.5f, modeRect.y + 7.0f, 15, modeCol, true, true);
 
         Rectangle muteRect = GetMuteBtnRect();
         bool muted = IsAudioMutedJS() != 0;
         DrawRectangleRounded(muteRect, 0.35f, 6, muted ? Fade(RED, 0.18f) : Fade(NEON_CYAN, 0.14f));
         DrawRectangleRoundedLines(muteRect, 0.35f, 6, muted ? Fade(RED, 0.65f) : Fade(NEON_CYAN, 0.65f));
-        font.Draw(muted ? "SFX OFF" : "SFX ON", muteRect.x + muteRect.width * 0.5f, muteRect.y + 8.0f, 15, muted ? RED : NEON_CYAN, true, true);
+        font.Draw(muted ? "SFX OFF" : "SFX ON", muteRect.x + muteRect.width * 0.5f, muteRect.y + 7.0f, 15, muted ? RED : NEON_CYAN, true, true);
 
-        font.Draw("NEXT", 720 - 125, topPad + 18.0f, 20, WHITE, false, true);
-        DrawOrbSDF({ 720 - 65.0f, topPad + 62.0f }, LVL_R[nextLvl] * 0.45f, nextLvl, 1.0f, (float)GetTime() * 0.6f, 0.0f, 0.0f, false, 1.0f);
+        Rectangle holdRect = GetHoldBtnRect();
+        DrawRectangleRounded(holdRect, 0.2f, 6, Fade(PANEL_BG, 0.9f));
+        DrawRectangleRoundedLines(holdRect, 0.2f, 6, Fade(canHold ? NEON_CYAN : GRAY, 0.6f));
+        font.Draw("HOLD", holdRect.x + holdRect.width * 0.5f, holdRect.y + 6.0f, 14, canHold ? NEON_CYAN : GRAY, true, true);
+        if (holdLvl >= 0) {
+            DrawOrbSDF({ holdRect.x + holdRect.width * 0.5f, holdRect.y + 52.0f }, LVL_R[holdLvl] * 0.42f, holdLvl, 1.0f, (float)GetTime() * 0.5f, 0.0f, 0.0f, false, canHold ? 1.0f : 0.4f);
+        } else {
+            font.Draw("H", holdRect.x + holdRect.width * 0.5f, holdRect.y + 42.0f, 18, Fade(GRAY, 0.5f), true, true);
+        }
+
+        Rectangle nextRect = GetNextBoxRect();
+        DrawRectangleRounded(nextRect, 0.2f, 6, Fade(PANEL_BG, 0.9f));
+        DrawRectangleRoundedLines(nextRect, 0.2f, 6, Fade(WHITE, 0.35f));
+        font.Draw("NEXT", nextRect.x + nextRect.width * 0.5f, nextRect.y + 6.0f, 14, WHITE, true, true);
+        DrawOrbSDF({ nextRect.x + nextRect.width * 0.5f, nextRect.y + 52.0f }, LVL_R[nextLvl] * 0.42f, nextLvl, 1.0f, (float)GetTime() * 0.6f, 0.0f, 0.0f, false, 1.0f);
+
+        DrawEvolutionRing(boxX, boxY);
+
+        int boardCount = GetBoardCountJS(isDailyMode ? 1 : 0);
 
         if (!isPortrait) {
             float panelX = 720.0f;
@@ -1398,54 +1808,95 @@ public:
             DrawRectangle((int)panelX, 0, (int)panelW, scrH, PANEL_BG);
             DrawLine((int)panelX, 0, (int)panelX, scrH, Fade(NEON_CYAN, 0.5f));
 
-            font.Draw("GLOBAL NETWORK", panelX + 25, topPad + 36.0f, 20, NEON_CYAN, false, true);
-            DrawLine((int)panelX + 25, (int)(topPad + 65.0f), (int)(panelX + panelW - 25), (int)(topPad + 65.0f), Fade(NEON_CYAN, 0.3f));
+            font.Draw("GLOBAL NETWORK", panelX + 24, topPad + 24.0f, 19, NEON_CYAN, false, true);
+            DrawLine((int)panelX + 24, (int)(topPad + 52.0f), (int)(panelX + panelW - 24), (int)(topPad + 52.0f), Fade(NEON_CYAN, 0.3f));
 
-            font.Draw("Total Players", panelX + 25, topPad + 88.0f, 18, GRAY, false, false);
-            font.DrawDynamic(std::to_string(GetTotalPlayersJS()), panelX + 25, topPad + 115.0f, 42, WHITE, false, true);
+            font.Draw("Total Players", panelX + 24, topPad + 68.0f, 15, GRAY, false, false);
+            font.DrawDynamic(std::to_string(GetTotalPlayersJS()), panelX + 24, topPad + 92.0f, 36, WHITE, false, true);
 
-            font.Draw("Recent Players", panelX + 25, topPad + 195.0f, 18, GRAY, false, false);
-            for (int i = 0; i < 5; i++) {
-                char nameBuf[32] = { 0 };
-                GetRecentPlayerJS(i, nameBuf, 32);
-                font.Draw(nameBuf, panelX + 25, topPad + 232.0f + (i * 36), 20, WHITE, false, false);
+            font.Draw(isDailyMode ? "DAILY TOP 5" : "CLASSIC TOP 5", panelX + 24, topPad + 154.0f, 17, isDailyMode ? NEON_GOLD : NEON_CYAN, false, true);
+            DrawLine((int)panelX + 24, (int)(topPad + 178.0f), (int)(panelX + panelW - 24), (int)(topPad + 178.0f), Fade(WHITE, 0.15f));
+
+            if (boardCount == 0) {
+                font.Draw("Be the first to score!", panelX + 24, topPad + 196.0f, 16, GRAY, false, false);
+            } else {
+                int rows = std::min(5, boardCount);
+                for (int i = 0; i < rows; i++) {
+                    char nb[32] = { 0 };
+                    int isSelf = 0;
+                    int sc = GetBoardEntryJS(isDailyMode ? 1 : 0, i, nb, 32, &isSelf);
+                    float ry = topPad + 194.0f + i * 36.0f;
+                    Color rowCol = isSelf ? NEON_CYAN : (i == 0 ? NEON_GOLD : WHITE);
+                    font.Draw(std::to_string(i + 1) + ". " + std::string(nb), panelX + 24, ry, 17, rowCol, false, isSelf || i == 0);
+                    font.DrawDynamic(std::to_string(sc), panelX + panelW - 24, ry, 17, rowCol, true, true);
+                }
             }
 
-            font.Draw("A Sabtain Ali production", 360.0f, scrH - bottomPad - 36.0f, 18, Fade(WHITE, 0.45f), true, false);
+            font.Draw("LIVE MERGE FEED", panelX + 24, topPad + 402.0f, 17, NEON_CYAN, false, true);
+            DrawLine((int)panelX + 24, (int)(topPad + 426.0f), (int)(panelX + panelW - 24), (int)(topPad + 426.0f), Fade(WHITE, 0.15f));
+            for (int i = 0; i < 5; i++) {
+                char tb[64] = { 0 };
+                GetTickerEntryJS(i, tb, 64);
+                if (tb[0] != 0) {
+                    font.Draw(tb, panelX + 24, topPad + 442.0f + i * 32.0f, 15, Fade(WHITE, 0.85f - i * 0.12f), false, false);
+                }
+            }
+
+            font.Draw("H: Hold  |  D: Daily  |  M: SFX", panelX + 24, scrH - bottomPad - 36.0f, 14, Fade(GRAY, 0.85f), false, false);
+            font.Draw("A Sabtain Ali production", 360.0f, scrH - bottomPad - 28.0f, 16, Fade(WHITE, 0.45f), true, false);
         } else {
-            float panelY = boxY + BOX_H + 24.0f;
+            float panelY = boxY + BOX_H + 48.0f;
             float availH = scrH - panelY - bottomPad;
             DrawRectangle(0, (int)panelY, scrW, scrH - (int)panelY, PANEL_BG);
             DrawLine(0, (int)panelY, scrW, (int)panelY, Fade(NEON_CYAN, 0.5f));
 
-            font.Draw("GLOBAL NETWORK", 40, panelY + 18.0f, 20, NEON_CYAN, false, true);
-            font.Draw("Total Players", 40, panelY + 54.0f, 18, GRAY, false, false);
-            font.DrawDynamic(std::to_string(GetTotalPlayersJS()), 40, panelY + 82.0f, 44, WHITE, false, true);
+            font.Draw("GLOBAL NETWORK", 28, panelY + 14.0f, 17, NEON_CYAN, false, true);
+            font.Draw("Players:", 28, panelY + 44.0f, 15, GRAY, false, false);
+            font.DrawDynamic(std::to_string(GetTotalPlayersJS()), 98, panelY + 42.0f, 20, WHITE, false, true);
 
-            font.Draw("Recent Players", 340, panelY + 18.0f, 18, GRAY, false, false);
-            int maxRows = (availH > 260.0f) ? 5 : 4;
-            for (int i = 0; i < maxRows; i++) {
-                char nameBuf[32] = { 0 };
-                GetRecentPlayerJS(i, nameBuf, 32);
-                font.Draw(nameBuf, 340, panelY + 50.0f + (i * 32), 20, WHITE, false, false);
+            font.Draw("LIVE FEED", 28, panelY + 78.0f, 15, NEON_CYAN, false, true);
+            int feedRows = (availH > 230.0f) ? 3 : 2;
+            for (int i = 0; i < feedRows; i++) {
+                char tb[64] = { 0 };
+                GetTickerEntryJS(i, tb, 64);
+                if (tb[0] != 0) {
+                    font.Draw(tb, 28, panelY + 104.0f + i * 26.0f, 14, Fade(WHITE, 0.82f), false, false);
+                }
             }
 
-            font.Draw("A Sabtain Ali production", scrW * 0.5f, scrH - bottomPad - 34.0f, 18, Fade(WHITE, 0.45f), true, false);
+            font.Draw(isDailyMode ? "DAILY TOP 5" : "CLASSIC TOP 5", 360, panelY + 14.0f, 17, isDailyMode ? NEON_GOLD : NEON_CYAN, false, true);
+            int maxRows = (availH > 250.0f) ? 5 : 4;
+            int rows = std::min(maxRows, boardCount);
+            if (rows == 0) {
+                font.Draw("No scores yet", 360, panelY + 44.0f, 15, GRAY, false, false);
+            } else {
+                for (int i = 0; i < rows; i++) {
+                    char nb[32] = { 0 };
+                    int isSelf = 0;
+                    int sc = GetBoardEntryJS(isDailyMode ? 1 : 0, i, nb, 32, &isSelf);
+                    float ry = panelY + 42.0f + i * 28.0f;
+                    Color rowCol = isSelf ? NEON_CYAN : (i == 0 ? NEON_GOLD : WHITE);
+                    font.Draw(std::to_string(i + 1) + ". " + std::string(nb), 360, ry, 16, rowCol, false, isSelf || i == 0);
+                    font.DrawDynamic(std::to_string(sc), 672, ry, 16, rowCol, true, true);
+                }
+            }
+
+            font.Draw("A Sabtain Ali production", scrW * 0.5f, scrH - bottomPad - 28.0f, 16, Fade(WHITE, 0.45f), true, false);
         }
 
-        float overlayH = isPortrait ? (boxY + BOX_H + 24.0f) : (float)scrH;
-        Color overlayBg = Fade(BLACK, 0.75f);
+        float overlayH = isPortrait ? (boxY + BOX_H + 48.0f) : (float)scrH;
+        Color overlayBg = Fade(BLACK, 0.78f);
 
         if (state == TITLE) {
             DrawRectangle(0, 0, 720, (int)overlayH, overlayBg);
-            font.Draw("NEON SHAPE-MERGE", 360.0f, boxY + 310.0f, 42, NEON_CYAN, true, true);
-            font.Draw("TAP TO START", 360.0f, boxY + 390.0f, 22, WHITE, true, true);
+            font.Draw("NEON SHAPE-MERGE", 360.0f, boxY + 290.0f, 42, NEON_CYAN, true, true);
+            font.Draw("TAP TO START", 360.0f, boxY + 370.0f, 22, WHITE, true, true);
         } else if (state == GAMEOVER) {
             DrawRectangle(0, 0, 720, (int)overlayH, overlayBg);
-            font.Draw("GAME OVER", 360.0f, boxY + 280.0f, 48, RED, true, true);
-            font.Draw("FINAL SCORE", 360.0f, boxY + 352.0f, 22, GRAY, true, true);
-            font.DrawDynamic(std::to_string(score), 360.0f, boxY + 386.0f, 36, NEON_CYAN, true, true);
-            font.Draw("TAP TO RESTART", 360.0f, boxY + 450.0f, 20, WHITE, true, false);
+            font.Draw("GAME OVER", 360.0f, boxY + 260.0f, 48, RED, true, true);
+            font.Draw(isDailyMode ? "DAILY FINAL SCORE" : "FINAL SCORE", 360.0f, boxY + 334.0f, 22, GRAY, true, true);
+            font.DrawDynamic(std::to_string(score), 360.0f, boxY + 370.0f, 38, NEON_CYAN, true, true);
+            font.Draw("TAP TO RESTART", 360.0f, boxY + 438.0f, 20, WHITE, true, false);
         }
 
         EndTextureMode();

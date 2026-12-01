@@ -1,0 +1,38 @@
+{
+  "rules": {
+    "players": {
+      ".read": true,
+      ".indexOn": ["time"],
+      "$playerId": {
+        ".write": "newData.exists() && $playerId.matches(/^[a-zA-Z0-9_-]{6,32}$/)",
+        ".validate": "newData.hasChildren(['name', 'time']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 15 && newData.child('time').isNumber()"
+      }
+    },
+    "leaderboard_classic": {
+      ".read": true,
+      ".indexOn": ["score"],
+      "$playerId": {
+        ".write": "newData.exists() && $playerId.matches(/^[a-zA-Z0-9_-]{6,32}$/) && (!data.exists() || newData.child('score').val() > data.child('score').val())",
+        ".validate": "newData.hasChildren(['name', 'score', 'time']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 15 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 500000 && newData.child('time').isNumber()"
+      }
+    },
+    "leaderboard_daily": {
+      ".read": true,
+      "$day": {
+        ".indexOn": ["score"],
+        "$playerId": {
+          ".write": "newData.exists() && $day.matches(/^[0-9]{8}$/) && $playerId.matches(/^[a-zA-Z0-9_-]{6,32}$/) && (!data.exists() || newData.child('score').val() > data.child('score').val())",
+          ".validate": "newData.hasChildren(['name', 'score', 'time']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 15 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 500000 && newData.child('time').isNumber()"
+        }
+      }
+    },
+    "ticker": {
+      ".read": true,
+      ".indexOn": ["time"],
+      "$eventId": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['text', 'time']) && newData.child('text').isString() && newData.child('text').val().length >= 3 && newData.child('text').val().length <= 48 && newData.child('time').isNumber()"
+      }
+    }
+  }
+}
