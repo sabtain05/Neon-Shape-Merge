@@ -77,6 +77,8 @@ At the top of `main.cpp`, you can tune physics and pacing via `constexpr` values
 * `DROP_CD`: Cooldown between drops (`0.45f`).
 * `LVL_R` & `LVL_C`: Radius scaling and neon colors across all 10 merge tiers.
 
-&lt;div align=&quot;center&quot;&gt;
-&lt;strong&gt;A Sabtain Ali production&lt;/strong&gt;
-&lt;/div&gt;
+---
+
+<div align="center">
+<strong>A Sabtain Ali production</strong>
+</div>
