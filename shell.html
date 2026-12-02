@@ -123,9 +123,15 @@
     <div id="name-modal">
         <div class="modal-card">
             <h2 class="modal-title">NEON NETWORK</h2>
-            <p class="modal-sub">Pick a handle for Global &amp; Daily Leaderboards</p>
-            <input id="name-input" type="text" maxlength="15" autocomplete="off" spellcheck="false" placeholder="Your username">
-            <button id="name-submit" type="button">ENTER ARENA</button>
+            <p class="modal-sub">Enter your username for Global &amp; Daily Leaderboards</p>
+            <div class="input-wrap">
+                <input id="name-input" type="text" maxlength="15" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Type username...">
+                <button id="name-clear" type="button" aria-label="Clear">&times;</button>
+            </div>
+            <div class="modal-actions">
+                <button id="name-cancel" type="button">CANCEL</button>
+                <button id="name-submit" type="button">SAVE &amp; PLAY</button>
+            </div>
         </div>
     </div>
     <script>
