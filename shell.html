@@ -51,11 +51,14 @@
             display: none;
             align-items: center;
             justify-content: center;
-            background: rgba(6, 10, 22, 0.78);
+            background: rgba(6, 10, 22, 0.80);
             backdrop-filter: blur(8px);
             -webkit-backdrop-filter: blur(8px);
             z-index: 9999;
             padding: 20px;
+            touch-action: auto;
+            -webkit-user-select: text;
+            user-select: text;
         }
         #name-modal.open {
             display: flex;
@@ -79,29 +82,55 @@
             letter-spacing: 0.6px;
         }
         .modal-sub {
-            margin: 0 0 18px 0;
+            margin: 0 0 16px 0;
             font-size: 13px;
             color: rgba(255, 255, 255, 0.65);
+        }
+        .input-wrap {
+            position: relative;
+            margin-bottom: 14px;
         }
         #name-input {
             width: 100%;
             box-sizing: border-box;
-            padding: 12px 14px;
+            padding: 12px 36px 12px 14px;
             border-radius: 10px;
-            border: 1px solid rgba(0, 255, 255, 0.4);
-            background: rgba(8, 13, 28, 0.9);
+            border: 1px solid rgba(0, 255, 255, 0.45);
+            background: rgba(8, 13, 28, 0.95);
             color: #ffffff;
             font-size: 16px;
             outline: none;
             text-align: center;
-            margin-bottom: 14px;
+            -webkit-user-select: text;
+            user-select: text;
+            touch-action: auto;
         }
         #name-input:focus {
             border-color: #00ffff;
             box-shadow: 0 0 12px rgba(0, 255, 255, 0.35);
         }
+        #name-clear {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 26px;
+            height: 26px;
+            border: none;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            font-size: 15px;
+            line-height: 26px;
+            cursor: pointer;
+            padding: 0;
+        }
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+        }
         #name-submit {
-            width: 100%;
+            flex: 1;
             padding: 12px 16px;
             border: none;
             border-radius: 10px;
@@ -112,7 +141,18 @@
             cursor: pointer;
             letter-spacing: 0.5px;
         }
-        #name-submit:active {
+        #name-cancel {
+            display: none;
+            padding: 12px 16px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 10px;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        #name-submit:active, #name-cancel:active {
             transform: scale(0.98);
         }
     </style>
@@ -150,6 +190,21 @@
         let lastTickerTime = 0;
         let bestSubmittedClassic = 0;
         let bestSubmittedDaily = 0;
+        let modalHandlersReady = false;
+
+        ['keydown', 'keyup', 'keypress'].forEach(function(evt) {
+            window.addEventListener(evt, function(e) {
+                if (!window.neonModalOpen) return;
+                if (evt === 'keydown' && e.key === 'Enter') {
+                    e.preventDefault();
+                    if (window._submitNameModal) window._submitNameModal();
+                } else if (evt === 'keydown' && e.key === 'Escape' && window.neonUsername) {
+                    e.preventDefault();
+                    if (window._closeNameModal) window._closeNameModal();
+                }
+                e.stopImmediatePropagation();
+            }, true);
+        });
 
         function getUtcDateKey() {
             const d = new Date();
@@ -488,6 +543,53 @@
             } catch (e) {}
         };
 
+        function setupNameModal() {
+            if (modalHandlersReady) return;
+            modalHandlersReady = true;
+            const modal = document.getElementById('name-modal');
+            const input = document.getElementById('name-input');
+            const clearBtn = document.getElementById('name-clear');
+            const submitBtn = document.getElementById('name-submit');
+            const cancelBtn = document.getElementById('name-cancel');
+
+            window._closeNameModal = function() {
+                modal.classList.remove('open');
+                window.neonModalOpen = false;
+                input.blur();
+            };
+
+            window._submitNameModal = function() {
+                window.NeonAudio.unlock();
+                const chosen = sanitizeName(input.value);
+                window._closeNameModal();
+                window.registerPlayerProfile(chosen);
+            };
+
+            clearBtn.addEventListener('click', function() {
+                input.value = "";
+                input.focus();
+            });
+            submitBtn.addEventListener('click', window._submitNameModal);
+            cancelBtn.addEventListener('click', window._closeNameModal);
+        }
+
+        window.openNameModal = function(isEdit) {
+            setupNameModal();
+            const modal = document.getElementById('name-modal');
+            const input = document.getElementById('name-input');
+            const cancelBtn = document.getElementById('name-cancel');
+            input.value = isEdit ? (window.neonUsername || "") : "";
+            cancelBtn.style.display = isEdit ? "block" : "none";
+            modal.classList.add('open');
+            window.neonModalOpen = true;
+            setTimeout(function() {
+                input.focus();
+                if (input.value.length > 0) {
+                    input.setSelectionRange(0, input.value.length);
+                }
+            }, 60);
+        };
+
         function initUsernameFlow() {
             window.neonPlayerId = getOrCreatePlayerId();
             let saved = "";
@@ -496,25 +598,7 @@
                 window.registerPlayerProfile(saved);
                 return;
             }
-            const modal = document.getElementById('name-modal');
-            const input = document.getElementById('name-input');
-            const btn = document.getElementById('name-submit');
-            input.value = "Guest_" + Math.floor(100 + Math.random() * 900);
-            modal.classList.add('open');
-            window.neonModalOpen = true;
-            setTimeout(() => { input.focus(); input.select(); }, 100);
-
-            function submit() {
-                window.NeonAudio.unlock();
-                const chosen = sanitizeName(input.value);
-                modal.classList.remove('open');
-                window.neonModalOpen = false;
-                window.registerPlayerProfile(chosen);
-            }
-            btn.addEventListener('click', submit);
-            input.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter') submit();
-            });
+            window.openNameModal(false);
         }
 
         (function() {

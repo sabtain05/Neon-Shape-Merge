@@ -402,6 +402,10 @@ EM_JS(int, IsModalOpenJS, (), {
     return window.neonModalOpen ? 1 : 0;
 });
 
+EM_JS(void, OpenNameModalJS, (), {
+    if (window.openNameModal) window.openNameModal(true);
+});
+
 EM_JS(int, GetUtcDateSeedJS, (), {
     var d = new Date();
     return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
@@ -544,6 +548,7 @@ EM_JS(void, RenderSystemFontJS, (const char* textPtr, int fontSize, int bold, in
 #else
 int GetTotalPlayersJS() { return 1204; }
 int IsModalOpenJS() { return 0; }
+void OpenNameModalJS() {}
 int GetUtcDateSeedJS() {
     std::time_t now = std::time(nullptr);
     std::tm* g = std::gmtime(&now);
@@ -818,6 +823,7 @@ public:
     float bottomPad = 0.0f;
     Vector2 vMouse = { 360.0f, 300.0f };
     bool wasTouching = false;
+    bool ignoreTouchRelease = false;
 
     bool bloomEnabled = true;
     float frameTimes[30] = { 0 };
@@ -826,8 +832,8 @@ public:
 
     int currentLvl = 0;
     int nextLvl = 0;
+    int queuedAfterNext = -1;
     int holdLvl = -1;
-    bool canHold = true;
     int maxTierReached = 0;
 
     float dropTimer = 0.0f;
@@ -951,6 +957,8 @@ public:
 
     Rectangle GetModeBtnRect() const { return { 296.0f, topPad + 14.0f, 106.0f, 32.0f }; }
     Rectangle GetMuteBtnRect() const { return { 410.0f, topPad + 14.0f, 88.0f, 32.0f }; }
+    Rectangle GetRestartBtnRect() const { return { 296.0f, topPad + 54.0f, 106.0f, 32.0f }; }
+    Rectangle GetNameBtnRect() const { return { 410.0f, topPad + 54.0f, 88.0f, 32.0f }; }
     Rectangle GetHoldBtnRect() const { return { 516.0f, topPad + 12.0f, 84.0f, 82.0f }; }
     Rectangle GetNextBoxRect() const { return { 610.0f, topPad + 12.0f, 84.0f, 82.0f }; }
 
@@ -975,7 +983,7 @@ public:
         if (state != PLAYING) return;
         std::ostringstream oss;
         oss << activeDaySeed << "|" << score << "|" << currentLvl << "|" << nextLvl << "|"
-            << holdLvl << "|" << (canHold ? 1 : 0) << "|" << maxTierReached << "|"
+            << holdLvl << "|" << queuedAfterNext << "|" << maxTierReached << "|"
             << rng.s[0] << "|" << rng.s[1] << "|" << rng.s[2] << "|" << rng.s[3] << "|"
             << circles.size() << "|";
         float boxX = GetBoxX();
@@ -1051,7 +1059,8 @@ public:
         nextLvl = Clamp((float)atoi(parts[3].c_str()), 0.0f, 4.0f);
         holdLvl = atoi(parts[4].c_str());
         if (holdLvl < -1 || holdLvl > 4) holdLvl = -1;
-        canHold = atoi(parts[5].c_str()) != 0;
+        queuedAfterNext = atoi(parts[5].c_str());
+        if (queuedAfterNext < -1 || queuedAfterNext > 4) queuedAfterNext = -1;
         maxTierReached = Clamp((float)atoi(parts[6].c_str()), 0.0f, 9.0f);
         rng.s[0] = (uint32_t)strtoul(parts[7].c_str(), nullptr, 10);
         rng.s[1] = (uint32_t)strtoul(parts[8].c_str(), nullptr, 10);
@@ -1062,18 +1071,26 @@ public:
 
     void AdvanceQueue() {
         currentLvl = nextLvl;
-        nextLvl = rng.NextInt(0, 4);
+        if (queuedAfterNext >= 0) {
+            nextLvl = queuedAfterNext;
+            queuedAfterNext = -1;
+        } else {
+            nextLvl = rng.NextInt(0, 4);
+        }
     }
 
     void DoHoldSwap() {
-        if (state != PLAYING || !canHold) return;
-        canHold = false;
+        if (state != PLAYING) return;
         PlaySwapSfxJS();
         if (holdLvl < 0) {
             holdLvl = currentLvl;
             AdvanceQueue();
         } else {
-            std::swap(currentLvl, holdLvl);
+            int retrieved = holdLvl;
+            holdLvl = -1;
+            queuedAfterNext = nextLvl;
+            nextLvl = currentLvl;
+            currentLvl = retrieved;
         }
         SaveBoardState();
     }
@@ -1130,7 +1147,7 @@ public:
         hitstopTimer = 0.0f;
         screenShake = 0.0f;
         holdLvl = -1;
-        canHold = true;
+        queuedAfterNext = -1;
         maxTierReached = 0;
         state = PLAYING;
         SeedForMode();
@@ -1215,24 +1232,44 @@ public:
 
         Rectangle modeRect = GetModeBtnRect();
         Rectangle muteRect = GetMuteBtnRect();
+        Rectangle restartRect = GetRestartBtnRect();
+        Rectangle nameRect = GetNameBtnRect();
         Rectangle holdRect = GetHoldBtnRect();
 
         if (tapPressed && CheckCollisionPointRec(vMouse, muteRect)) {
+            if (isTouching) ignoreTouchRelease = true;
             ToggleAudioMuteJS();
             return;
         }
         if (tapPressed && CheckCollisionPointRec(vMouse, modeRect)) {
+            if (isTouching) ignoreTouchRelease = true;
             SwitchMode(!isDailyMode);
+            return;
+        }
+        if (tapPressed && CheckCollisionPointRec(vMouse, nameRect)) {
+            if (isTouching) ignoreTouchRelease = true;
+            OpenNameModalJS();
+            return;
+        }
+        if (tapPressed && CheckCollisionPointRec(vMouse, restartRect)) {
+            if (isTouching) ignoreTouchRelease = true;
+            Reset();
             return;
         }
 
         if (state == TITLE) {
-            if (tapPressed || IsKeyPressed(KEY_SPACE)) Reset();
+            if (tapPressed || IsKeyPressed(KEY_SPACE)) {
+                if (isTouching) ignoreTouchRelease = true;
+                Reset();
+            }
             return;
         }
 
         if (state == GAMEOVER) {
-            if (tapPressed || IsKeyPressed(KEY_R)) Reset();
+            if (tapPressed || IsKeyPressed(KEY_R)) {
+                if (isTouching) ignoreTouchRelease = true;
+                Reset();
+            }
             return;
         }
 
@@ -1242,6 +1279,7 @@ public:
         }
 
         if (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT) || IsMouseButtonPressed(MOUSE_RIGHT_BUTTON) || (tapPressed && CheckCollisionPointRec(vMouse, holdRect))) {
+            if (isTouching) ignoreTouchRelease = true;
             DoHoldSwap();
             return;
         }
@@ -1263,11 +1301,14 @@ public:
         float dangerY = GetDangerY();
         float hoverX = Clamp(vMouse.x, boxX + LVL_R[currentLvl] + 5, boxX + BOX_W - LVL_R[currentLvl] - 5);
 
-        bool onTopControls = CheckCollisionPointRec(vMouse, muteRect) || CheckCollisionPointRec(vMouse, modeRect) || CheckCollisionPointRec(vMouse, holdRect);
+        bool onTopControls = CheckCollisionPointRec(vMouse, muteRect) || CheckCollisionPointRec(vMouse, modeRect) || CheckCollisionPointRec(vMouse, restartRect) || CheckCollisionPointRec(vMouse, nameRect) || CheckCollisionPointRec(vMouse, holdRect);
         float maxPlayY = boxY + BOX_H + 20.0f;
         bool inPlayZone = isPortrait ? (vMouse.y >= topPad + 95.0f && vMouse.y <= maxPlayY) : (vMouse.x < 720.0f && vMouse.y >= topPad + 95.0f);
 
-        bool triggerDrop = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) || touchReleased;
+        bool validTouchRelease = touchReleased && !ignoreTouchRelease;
+        if (touchReleased) ignoreTouchRelease = false;
+
+        bool triggerDrop = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) || validTouchRelease;
         if (triggerDrop && dropTimer <= 0.0f && inPlayZone && !onTopControls) {
             circles.push_back({
                 { hoverX, boxY + 26.0f },
@@ -1286,7 +1327,6 @@ public:
             if (currentLvl > maxTierReached) maxTierReached = currentLvl;
             PlayDropSfxJS(currentLvl);
             dropTimer = DROP_CD;
-            canHold = true;
             AdvanceQueue();
             SaveBoardState();
         }
@@ -1782,12 +1822,22 @@ public:
         DrawRectangleRoundedLines(muteRect, 0.35f, 6, muted ? Fade(RED, 0.65f) : Fade(NEON_CYAN, 0.65f));
         font.Draw(muted ? "SFX OFF" : "SFX ON", muteRect.x + muteRect.width * 0.5f, muteRect.y + 7.0f, 15, muted ? RED : NEON_CYAN, true, true);
 
+        Rectangle restartRect = GetRestartBtnRect();
+        DrawRectangleRounded(restartRect, 0.35f, 6, Fade(RED, 0.15f));
+        DrawRectangleRoundedLines(restartRect, 0.35f, 6, Fade(RED, 0.65f));
+        font.Draw("RESTART", restartRect.x + restartRect.width * 0.5f, restartRect.y + 7.0f, 15, { 255, 110, 110, 255 }, true, true);
+
+        Rectangle nameRect = GetNameBtnRect();
+        DrawRectangleRounded(nameRect, 0.35f, 6, Fade(NEON_CYAN, 0.14f));
+        DrawRectangleRoundedLines(nameRect, 0.35f, 6, Fade(NEON_CYAN, 0.55f));
+        font.Draw("NAME", nameRect.x + nameRect.width * 0.5f, nameRect.y + 7.0f, 15, WHITE, true, true);
+
         Rectangle holdRect = GetHoldBtnRect();
         DrawRectangleRounded(holdRect, 0.2f, 6, Fade(PANEL_BG, 0.9f));
-        DrawRectangleRoundedLines(holdRect, 0.2f, 6, Fade(canHold ? NEON_CYAN : GRAY, 0.6f));
-        font.Draw("HOLD", holdRect.x + holdRect.width * 0.5f, holdRect.y + 6.0f, 14, canHold ? NEON_CYAN : GRAY, true, true);
+        DrawRectangleRoundedLines(holdRect, 0.2f, 6, Fade(holdLvl >= 0 ? NEON_GOLD : NEON_CYAN, 0.65f));
+        font.Draw(holdLvl >= 0 ? "USE" : "HOLD", holdRect.x + holdRect.width * 0.5f, holdRect.y + 6.0f, 14, holdLvl >= 0 ? NEON_GOLD : NEON_CYAN, true, true);
         if (holdLvl >= 0) {
-            DrawOrbSDF({ holdRect.x + holdRect.width * 0.5f, holdRect.y + 52.0f }, LVL_R[holdLvl] * 0.42f, holdLvl, 1.0f, (float)GetTime() * 0.5f, 0.0f, 0.0f, false, canHold ? 1.0f : 0.4f);
+            DrawOrbSDF({ holdRect.x + holdRect.width * 0.5f, holdRect.y + 52.0f }, LVL_R[holdLvl] * 0.42f, holdLvl, 1.0f, (float)GetTime() * 0.5f, 0.0f, 0.0f, false, 1.0f);
         } else {
             font.Draw("H", holdRect.x + holdRect.width * 0.5f, holdRect.y + 42.0f, 18, Fade(GRAY, 0.5f), true, true);
         }
