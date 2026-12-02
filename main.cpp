@@ -682,7 +682,7 @@ public:
         glyphCache.clear();
     }
 
-    void DrawDynamic(const std::string& text, float x, float y, int size, Color color, bool center = false, bool bold = false) {
+    void DrawDynamic(const std::string& text, float x, float y, int size, Color color, bool center = false, bool bold = false, bool rightAlign = false) {
         if (text.empty()) return;
 #if defined(PLATFORM_WEB)
         float totalW = 0.0f;
@@ -693,7 +693,7 @@ public:
             glyphs.push_back(g);
             totalW += fmax(2.0f, (float)g.width - 7.0f);
         }
-        float curX = center ? (x - totalW * 0.5f) : x;
+        float curX = rightAlign ? (x - totalW) : (center ? (x - totalW * 0.5f) : x);
         for (size_t i = 0; i < glyphs.size(); i++) {
             Texture2D g = glyphs[i];
             float drawY = y - (g.height - size) * 0.5f;
@@ -703,7 +703,7 @@ public:
 #else
         (void)bold;
         int w = MeasureText(text.c_str(), size);
-        float drawX = center ? (x - w * 0.5f) : x;
+        float drawX = rightAlign ? (x - w) : (center ? (x - w * 0.5f) : x);
         DrawText(text.c_str(), (int)drawX, (int)y, size, color);
 #endif
     }
@@ -1878,7 +1878,7 @@ public:
                     float ry = topPad + 194.0f + i * 36.0f;
                     Color rowCol = isSelf ? NEON_CYAN : (i == 0 ? NEON_GOLD : WHITE);
                     font.Draw(std::to_string(i + 1) + ". " + std::string(nb), panelX + 24, ry, 17, rowCol, false, isSelf || i == 0);
-                    font.DrawDynamic(std::to_string(sc), panelX + panelW - 24, ry, 17, rowCol, true, true);
+                    font.DrawDynamic(std::to_string(sc), panelX + panelW - 20, ry, 17, rowCol, false, true, true);
                 }
             }
 
@@ -1927,7 +1927,7 @@ public:
                     float ry = panelY + 42.0f + i * 28.0f;
                     Color rowCol = isSelf ? NEON_CYAN : (i == 0 ? NEON_GOLD : WHITE);
                     font.Draw(std::to_string(i + 1) + ". " + std::string(nb), 360, ry, 16, rowCol, false, isSelf || i == 0);
-                    font.DrawDynamic(std::to_string(sc), 672, ry, 16, rowCol, true, true);
+                    font.DrawDynamic(std::to_string(sc), 696, ry, 16, rowCol, false, true, true);
                 }
             }
 

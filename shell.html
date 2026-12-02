@@ -488,6 +488,24 @@
             } catch (e) {}
         };
 
+        window.syncLeaderboardName = async function(path) {
+            try {
+                const res = await fetch(DB_URL + path);
+                if (!res.ok) return;
+                const existing = await res.json();
+                if (existing && typeof existing.score === 'number') {
+                    await fetch(DB_URL + path, {
+                        method: "PUT",
+                        body: JSON.stringify({
+                            name: window.neonUsername,
+                            score: existing.score,
+                            time: Date.now()
+                        })
+                    });
+                }
+            } catch (e) {}
+        };
+
         window.registerPlayerProfile = async function(playerName) {
             window.neonPlayerId = getOrCreatePlayerId();
             window.neonUsername = sanitizeName(playerName);
@@ -497,6 +515,10 @@
                     method: "PUT",
                     body: JSON.stringify({ name: window.neonUsername, time: Date.now() })
                 });
+                await Promise.all([
+                    window.syncLeaderboardName("/leaderboard_classic/" + window.neonPlayerId + ".json"),
+                    window.syncLeaderboardName("/leaderboard_daily/" + getUtcDateKey() + "/" + window.neonPlayerId + ".json")
+                ]);
                 window.fetchNetworkData();
             } catch (e) {}
         };
@@ -526,14 +548,16 @@
             } catch (e) {}
         };
 
+        let lastTickerMsg = "";
         window.pushMergeTicker = async function(tier) {
             if (!window.neonUsername) return;
             const now = Date.now();
-            if (now - lastTickerTime < 5000) return;
-            lastTickerTime = now;
             const msg = tier >= 10
                 ? (window.neonUsername + " hit SUPERNOVA!")
                 : (window.neonUsername + " forged Tier " + tier + "!");
+            if (now - lastTickerTime < 5000 || (msg === lastTickerMsg && now - lastTickerTime < 30000)) return;
+            lastTickerTime = now;
+            lastTickerMsg = msg;
             try {
                 await fetch(DB_URL + "/ticker.json", {
                     method: "POST",
