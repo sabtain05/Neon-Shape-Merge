@@ -190,6 +190,13 @@
         let lastTickerTime = 0;
         let bestSubmittedClassic = 0;
         let bestSubmittedDaily = 0;
+        const PENDING_SCORE_STORAGE_KEY = "neon_pending_leaderboard_scores";
+        const MAX_SCORE_SUBMISSION_ATTEMPTS = 5;
+        const SCORE_SUBMISSION_RETRY_BASE_MS = 1000;
+        const SCORE_SUBMISSION_MAX_RETRY_DELAY_MS = 16000;
+        const pendingLeaderboardScores = new Map();
+        const leaderboardRetryTimers = new Map();
+        const leaderboardRequestsInFlight = new Set();
         let modalHandlersReady = false;
 
         ['keydown', 'keyup', 'keypress'].forEach(function(evt) {
@@ -509,6 +516,8 @@
         window.registerPlayerProfile = async function(playerName) {
             window.neonPlayerId = getOrCreatePlayerId();
             window.neonUsername = sanitizeName(playerName);
+            restorePendingLeaderboardScores();
+            retryPendingLeaderboardScores();
             try { localStorage.setItem('neon_username', window.neonUsername); } catch (e) {}
             try {
                 await fetch(DB_URL + "/players/" + window.neonPlayerId + ".json", {
@@ -523,29 +532,144 @@
             } catch (e) {}
         };
 
-        window.submitLeaderboardScore = async function(isDaily, score) {
-            if (!window.neonPlayerId || !window.neonUsername) return;
-            if (score <= 0 || score > 500000) return;
-            const now = Date.now();
-            if (now - lastSubmitTime < 3000) return;
-            if (isDaily) {
-                if (score <= bestSubmittedDaily) return;
-                bestSubmittedDaily = score;
-            } else {
-                if (score <= bestSubmittedClassic) return;
-                bestSubmittedClassic = score;
-            }
-            lastSubmitTime = now;
-            const path = isDaily
-                ? ("/leaderboard_daily/" + getUtcDateKey() + "/" + window.neonPlayerId + ".json")
+        function getLeaderboardScorePath(isDaily, dayKey) {
+            return isDaily
+                ? ("/leaderboard_daily/" + dayKey + "/" + window.neonPlayerId + ".json")
                 : ("/leaderboard_classic/" + window.neonPlayerId + ".json");
+        }
+
+        function savePendingLeaderboardScores() {
             try {
-                await fetch(DB_URL + path, {
-                    method: "PUT",
-                    body: JSON.stringify({ name: window.neonUsername, score: score, time: now })
-                });
-                window.fetchNetworkData();
+                const pending = Array.from(pendingLeaderboardScores.values()).map(entry => ({
+                    isDaily: entry.isDaily,
+                    dayKey: entry.dayKey,
+                    score: entry.score
+                }));
+                if (pending.length > 0) {
+                    localStorage.setItem(PENDING_SCORE_STORAGE_KEY, JSON.stringify(pending));
+                } else {
+                    localStorage.removeItem(PENDING_SCORE_STORAGE_KEY);
+                }
             } catch (e) {}
+        }
+
+        function restorePendingLeaderboardScores() {
+            let saved = [];
+            try {
+                saved = JSON.parse(localStorage.getItem(PENDING_SCORE_STORAGE_KEY) || "[]");
+            } catch (e) {
+                return;
+            }
+            if (!Array.isArray(saved)) return;
+
+            for (const entry of saved.slice(0, 20)) {
+                const isDaily = entry && entry.isDaily === true;
+                const dayKey = isDaily ? entry.dayKey : "";
+                const score = Number(entry && entry.score);
+                if (!Number.isInteger(score) || score <= 0 || score > 500000) continue;
+                if (isDaily && (typeof dayKey !== "string" || !/^\d{8}$/.test(dayKey))) continue;
+
+                const path = getLeaderboardScorePath(isDaily, dayKey);
+                const existing = pendingLeaderboardScores.get(path);
+                if (!existing || score > existing.score) {
+                    pendingLeaderboardScores.set(path, { isDaily, dayKey, score, attempts: 0 });
+                }
+            }
+            savePendingLeaderboardScores();
+        }
+
+        function scheduleLeaderboardRetry(path, delay) {
+            const existingTimer = leaderboardRetryTimers.get(path);
+            if (existingTimer !== undefined) clearTimeout(existingTimer);
+            leaderboardRetryTimers.set(path, setTimeout(function() {
+                leaderboardRetryTimers.delete(path);
+                submitPendingLeaderboardScore(path);
+            }, delay));
+        }
+
+        async function submitPendingLeaderboardScore(path) {
+            const pending = pendingLeaderboardScores.get(path);
+            if (!pending || leaderboardRequestsInFlight.has(path) || !window.neonPlayerId || !window.neonUsername) return;
+
+            const existingTimer = leaderboardRetryTimers.get(path);
+            if (existingTimer !== undefined) {
+                clearTimeout(existingTimer);
+                leaderboardRetryTimers.delete(path);
+            }
+
+            const cooldown = 3000 - (Date.now() - lastSubmitTime);
+            if (cooldown > 0) {
+                scheduleLeaderboardRetry(path, cooldown);
+                return;
+            }
+            if (pending.attempts >= MAX_SCORE_SUBMISSION_ATTEMPTS) return;
+
+            const submittedScore = pending.score;
+            const submittedName = window.neonUsername;
+            pending.attempts += 1;
+            lastSubmitTime = Date.now();
+            leaderboardRequestsInFlight.add(path);
+            try {
+                const response = await fetch(DB_URL + path, {
+                    method: "PUT",
+                    body: JSON.stringify({ name: submittedName, score: submittedScore, time: Date.now() })
+                });
+                if (!response.ok) throw new Error("Leaderboard request returned HTTP " + response.status);
+
+                if (pending.isDaily) {
+                    bestSubmittedDaily = Math.max(bestSubmittedDaily, submittedScore);
+                } else {
+                    bestSubmittedClassic = Math.max(bestSubmittedClassic, submittedScore);
+                }
+                if (pendingLeaderboardScores.get(path) === pending) {
+                    pendingLeaderboardScores.delete(path);
+                    savePendingLeaderboardScores();
+                }
+                window.fetchNetworkData();
+            } catch (error) {
+                if (pendingLeaderboardScores.get(path) === pending) {
+                    if (pending.attempts < MAX_SCORE_SUBMISSION_ATTEMPTS) {
+                        const delay = Math.min(
+                            SCORE_SUBMISSION_RETRY_BASE_MS * (2 ** (pending.attempts - 1)),
+                            SCORE_SUBMISSION_MAX_RETRY_DELAY_MS
+                        );
+                        scheduleLeaderboardRetry(path, delay);
+                    } else {
+                        console.error("Leaderboard score submission failed after retries.", error);
+                    }
+                }
+            } finally {
+                leaderboardRequestsInFlight.delete(path);
+                const current = pendingLeaderboardScores.get(path);
+                if (current && current !== pending && !leaderboardRetryTimers.has(path)) {
+                    submitPendingLeaderboardScore(path);
+                }
+            }
+        }
+
+        function retryPendingLeaderboardScores() {
+            for (const [path, pending] of pendingLeaderboardScores) {
+                pending.attempts = 0;
+                submitPendingLeaderboardScore(path);
+            }
+        }
+
+        window.addEventListener("online", retryPendingLeaderboardScores);
+
+        window.submitLeaderboardScore = function(isDaily, score) {
+            if (!window.neonPlayerId || !window.neonUsername || !Number.isInteger(score) || score <= 0 || score > 500000) return;
+
+            const dayKey = isDaily ? getUtcDateKey() : "";
+            const path = getLeaderboardScorePath(isDaily, dayKey);
+            const bestSubmitted = isDaily ? bestSubmittedDaily : bestSubmittedClassic;
+            const current = pendingLeaderboardScores.get(path);
+            if (score > bestSubmitted && (!current || score > current.score)) {
+                pendingLeaderboardScores.set(path, { isDaily, dayKey, score, attempts: 0 });
+                savePendingLeaderboardScores();
+            } else if (current && current.attempts >= MAX_SCORE_SUBMISSION_ATTEMPTS) {
+                current.attempts = 0;
+            }
+            submitPendingLeaderboardScore(path);
         };
 
         let lastTickerMsg = "";
