@@ -556,7 +556,7 @@ int GetUtcDateSeedJS() {
 }
 int GetBoardCountJS(int) { return 5; }
 int GetBoardEntryJS(int, int index, char* nameBuf, int maxLen, int* outIsSelf) {
-    static const char* names[5] = { "Sabtain05", "NeonKing", "ShapeMaster", "VercelDev", "Player_992" };
+    static const char* names[5] = { "Sabtain05", "NeonKing", "ShapeMaster", "OrbForge", "Player_992" };
     static const int scores[5] = { 18420, 14100, 11250, 8940, 6210 };
     if (index < 0 || index >= 5) { nameBuf[0] = 0; *outIsSelf = 0; return 0; }
     snprintf(nameBuf, maxLen, "%s", names[index]);
@@ -819,6 +819,11 @@ public:
     int bloomW = 255;
     int bloomH = 240;
     bool isPortrait = false;
+    // Widescreen (16:9-ish) layout: playfield centred with HUD panels on both sides, so the
+    // whole game fits a short landscape iframe (e.g. CrazyGames 800x450) with legible text.
+    bool isWide = false;
+    int lastWinW = 0;
+    int lastWinH = 0;
     float topPad = 0.0f;
     float bottomPad = 0.0f;
     Vector2 vMouse = { 360.0f, 300.0f };
@@ -913,14 +918,32 @@ public:
         }
     }
 
+    static constexpr int WIDE_W = 1600;
+    static constexpr int WIDE_H = 860;
+    static constexpr float WIDE_PANEL_W = 470.0f;
+
     void UpdateViewportMetrics(bool forceInit = false) {
         int winW = GetScreenWidth();
         int winH = GetScreenHeight();
         if (winW <= 0 || winH <= 0) return;
 
+#if defined(PLATFORM_WEB)
+        // Raylib's EmscriptenResizeCallback updates CORE.Window.screen without calling
+        // glfwSetWindowSize, leaving GLFW.active.width/height stale and skewing mouse coordinates.
+        if (winW != lastWinW || winH != lastWinH) {
+            lastWinW = winW;
+            lastWinH = winH;
+            SetWindowSize(winW, winH);
+        }
+#endif
+
+        float oldBoxX = GetBoxX();
+        float oldBoxY = GetBoxY();
+
         bool nowPortrait = winH > winW;
-        int newW = nowPortrait ? 720 : 1020;
-        int newH = 960;
+        bool nowWide = !nowPortrait && (float)winW >= (float)winH * 1.25f;
+        int newW = nowPortrait ? 720 : (nowWide ? WIDE_W : 1020);
+        int newH = nowWide ? WIDE_H : 960;
 
         if (nowPortrait) {
             float aspect = (float)winH / (float)winW;
@@ -931,8 +954,9 @@ public:
         topPad = Clamp(GetSafeInsetTopJS() / fmax(scale, 0.1f), 0.0f, 90.0f);
         bottomPad = Clamp(GetSafeInsetBottomJS() / fmax(scale, 0.1f), 0.0f, 70.0f);
 
-        if (forceInit || nowPortrait != isPortrait || newW != scrW || abs(newH - scrH) > 8) {
+        if (forceInit || nowPortrait != isPortrait || nowWide != isWide || newW != scrW || abs(newH - scrH) > 8) {
             isPortrait = nowPortrait;
+            isWide = nowWide;
             scrW = newW;
             scrH = newH;
             bloomW = std::max(64, scrW / 4);
@@ -949,18 +973,51 @@ public:
             SetTextureFilter(bloomA.texture, TEXTURE_FILTER_BILINEAR);
             SetTextureFilter(bloomB.texture, TEXTURE_FILTER_BILINEAR);
         }
+
+        // Keep the simulation attached to the playfield if its origin moved (layout switch / safe-area change).
+        Vector2 shift = { GetBoxX() - oldBoxX, GetBoxY() - oldBoxY };
+        if (!forceInit && (shift.x != 0.0f || shift.y != 0.0f)) {
+            for (auto& c : circles) c.p = Vector2Add(c.p, shift);
+            for (auto& p : particles) p.p = Vector2Add(p.p, shift);
+            for (auto& sw : shockwaves) sw.p = Vector2Add(sw.p, shift);
+            for (auto& t : texts) t.p = Vector2Add(t.p, shift);
+            vMouse = Vector2Add(vMouse, shift);
+        }
     }
 
-    float GetBoxX() const { return (720.0f - BOX_W) * 0.5f; }
-    float GetBoxY() const { return topPad + 122.0f; }
+    float GetBoxX() const { return isWide ? ((float)WIDE_W - BOX_W) * 0.5f : (720.0f - BOX_W) * 0.5f; }
+    float GetBoxY() const { return topPad + (isWide ? 40.0f : 122.0f); }
     float GetDangerY() const { return GetBoxY() + 88.0f; }
+    float GetPlayCenterX() const { return GetBoxX() + BOX_W * 0.5f; }
 
-    Rectangle GetModeBtnRect() const { return { 296.0f, topPad + 14.0f, 106.0f, 32.0f }; }
-    Rectangle GetMuteBtnRect() const { return { 410.0f, topPad + 14.0f, 88.0f, 32.0f }; }
-    Rectangle GetRestartBtnRect() const { return { 296.0f, topPad + 54.0f, 106.0f, 32.0f }; }
-    Rectangle GetNameBtnRect() const { return { 410.0f, topPad + 54.0f, 88.0f, 32.0f }; }
-    Rectangle GetHoldBtnRect() const { return { 516.0f, topPad + 12.0f, 84.0f, 82.0f }; }
-    Rectangle GetNextBoxRect() const { return { 610.0f, topPad + 12.0f, 84.0f, 82.0f }; }
+    // Wide layout: left HUD panel spans x = [0, 470], right network panel spans [1130, 1600].
+    float WideL() const { return 40.0f; }
+    float WideR() const { return (float)WIDE_W - WIDE_PANEL_W + 40.0f; }
+
+    Rectangle GetModeBtnRect() const {
+        if (isWide) return { WideL(), topPad + 496.0f, 185.0f, 60.0f };
+        return { 296.0f, topPad + 14.0f, 106.0f, 32.0f };
+    }
+    Rectangle GetMuteBtnRect() const {
+        if (isWide) return { WideL() + 205.0f, topPad + 496.0f, 185.0f, 60.0f };
+        return { 410.0f, topPad + 14.0f, 88.0f, 32.0f };
+    }
+    Rectangle GetRestartBtnRect() const {
+        if (isWide) return { WideL(), topPad + 572.0f, 185.0f, 60.0f };
+        return { 296.0f, topPad + 54.0f, 106.0f, 32.0f };
+    }
+    Rectangle GetNameBtnRect() const {
+        if (isWide) return { WideL() + 205.0f, topPad + 572.0f, 185.0f, 60.0f };
+        return { 410.0f, topPad + 54.0f, 88.0f, 32.0f };
+    }
+    Rectangle GetHoldBtnRect() const {
+        if (isWide) return { WideL(), topPad + 312.0f, 185.0f, 164.0f };
+        return { 516.0f, topPad + 12.0f, 84.0f, 82.0f };
+    }
+    Rectangle GetNextBoxRect() const {
+        if (isWide) return { WideL() + 205.0f, topPad + 312.0f, 185.0f, 164.0f };
+        return { 610.0f, topPad + 12.0f, 84.0f, 82.0f };
+    }
 
     void LoadScores() {
         char buf[64] = { 0 };
@@ -1303,7 +1360,9 @@ public:
 
         bool onTopControls = CheckCollisionPointRec(vMouse, muteRect) || CheckCollisionPointRec(vMouse, modeRect) || CheckCollisionPointRec(vMouse, restartRect) || CheckCollisionPointRec(vMouse, nameRect) || CheckCollisionPointRec(vMouse, holdRect);
         float maxPlayY = boxY + BOX_H + 20.0f;
-        bool inPlayZone = isPortrait ? (vMouse.y >= topPad + 95.0f && vMouse.y <= maxPlayY) : (vMouse.x < 720.0f && vMouse.y >= topPad + 95.0f);
+        bool inPlayZone = isWide
+            ? (vMouse.x > WIDE_PANEL_W && vMouse.x < (float)WIDE_W - WIDE_PANEL_W)
+            : (isPortrait ? (vMouse.y >= topPad + 95.0f && vMouse.y <= maxPlayY) : (vMouse.x < 720.0f && vMouse.y >= topPad + 95.0f));
 
         bool validTouchRelease = touchReleased && !ignoreTouchRelease;
         if (touchReleased) ignoreTouchRelease = false;
@@ -1661,7 +1720,7 @@ public:
         EndShaderMode();
     }
 
-    void DrawNextRival(float x, float y) {
+    void DrawNextRival(float x, float y, int size = 14) {
         int count = GetBoardCountJS(isDailyMode ? 1 : 0);
         std::string rivalName;
         int rivalScore = 0;
@@ -1676,10 +1735,15 @@ public:
             }
         }
         if (!rivalName.empty()) {
-            std::string label = "RIVAL: +" + std::to_string(rivalScore - score) + " to pass " + rivalName;
-            font.Draw(label, x, y, 14, NEON_GOLD, false, true);
+            if (isWide) {
+                font.Draw("NEXT RIVAL: " + rivalName, x, y, size, NEON_GOLD, false, true);
+                font.DrawDynamic("+" + std::to_string(rivalScore - score) + " to pass", x, y + size + 8.0f, size, Fade(NEON_GOLD, 0.85f), false, false);
+            } else {
+                std::string label = "RIVAL: +" + std::to_string(rivalScore - score) + " to pass " + rivalName;
+                font.Draw(label, x, y, size, NEON_GOLD, false, true);
+            }
         } else if (score > 0 && count > 0) {
-            font.Draw("RANK #1 IN ARENA!", x, y, 14, NEON_CYAN, false, true);
+            font.Draw("RANK #1 IN ARENA!", x, y, size, NEON_CYAN, false, true);
         }
     }
 
@@ -1692,6 +1756,100 @@ public:
             float r = 7.0f + i * 0.95f;
             float alpha = (i <= maxTierReached) ? 1.0f : 0.25f;
             DrawOrbSDF({ cx, ringY }, r, i, 1.0f, (float)GetTime() * (i <= maxTierReached ? 0.5f : 0.0f), 0.0f, 0.0f, false, alpha);
+        }
+    }
+
+    // Widescreen HUD (logical 1600x860). Smallest text is 22 logical px so it stays >= 11 CSS px
+    // even in an 800x450 iframe (scale 0.5). Left panel: score/queue/buttons. Right panel: network.
+    void DrawWideHud(float boxX, float boxY) {
+        const float L = WideL();
+        const float R = WideR();
+        const float panelW = WIDE_PANEL_W;
+        const float rEdge = (float)WIDE_W - 40.0f;
+        Color modeCol = isDailyMode ? NEON_GOLD : NEON_CYAN;
+
+        DrawRectangle(0, 0, (int)panelW, scrH, Fade(PANEL_BG, 0.92f));
+        DrawRectangle((int)(WIDE_W - panelW), 0, (int)panelW, scrH, Fade(PANEL_BG, 0.92f));
+        DrawLine((int)panelW, 0, (int)panelW, scrH, Fade(NEON_CYAN, 0.45f));
+        DrawLine((int)(WIDE_W - panelW), 0, (int)(WIDE_W - panelW), scrH, Fade(NEON_CYAN, 0.45f));
+
+        // ---- Left panel ----
+        font.Draw("NEON SHAPE-MERGE", L, topPad + 30.0f, 32, NEON_CYAN, false, true);
+        font.Draw(isDailyMode ? "DAILY CHALLENGE" : "CLASSIC MODE", L, topPad + 72.0f, 22, Fade(modeCol, 0.85f), false, true);
+
+        font.Draw("SCORE", L, topPad + 112.0f, 24, Fade(WHITE, 0.7f), false, true);
+        font.DrawDynamic(std::to_string(score), L, topPad + 142.0f, 52, WHITE, false, true);
+        font.Draw("HIGH:", L, topPad + 206.0f, 24, GRAY, false, false);
+        font.DrawDynamic(std::to_string(ActiveHighScore()), L + 76.0f, topPad + 206.0f, 24, Fade(WHITE, 0.9f), false, true);
+        DrawNextRival(L, topPad + 240.0f, 22);
+
+        Rectangle holdRect = GetHoldBtnRect();
+        DrawRectangleRounded(holdRect, 0.16f, 6, Fade(BG_COLOR, 0.9f));
+        DrawRectangleRoundedLines(holdRect, 0.16f, 6, Fade(holdLvl >= 0 ? NEON_GOLD : NEON_CYAN, 0.7f));
+        font.Draw(holdLvl >= 0 ? "USE HOLD" : "HOLD", holdRect.x + holdRect.width * 0.5f, holdRect.y + 12.0f, 24, holdLvl >= 0 ? NEON_GOLD : NEON_CYAN, true, true);
+        if (holdLvl >= 0) {
+            DrawOrbSDF({ holdRect.x + holdRect.width * 0.5f, holdRect.y + 102.0f }, LVL_R[holdLvl] * 0.8f, holdLvl, 1.0f, (float)GetTime() * 0.5f, 0.0f, 0.0f, false, 1.0f);
+        } else {
+            font.Draw("press H", holdRect.x + holdRect.width * 0.5f, holdRect.y + 90.0f, 22, Fade(GRAY, 0.8f), true, false);
+        }
+
+        Rectangle nextRect = GetNextBoxRect();
+        DrawRectangleRounded(nextRect, 0.16f, 6, Fade(BG_COLOR, 0.9f));
+        DrawRectangleRoundedLines(nextRect, 0.16f, 6, Fade(WHITE, 0.4f));
+        font.Draw("NEXT", nextRect.x + nextRect.width * 0.5f, nextRect.y + 12.0f, 24, WHITE, true, true);
+        DrawOrbSDF({ nextRect.x + nextRect.width * 0.5f, nextRect.y + 102.0f }, LVL_R[nextLvl] * 0.8f, nextLvl, 1.0f, (float)GetTime() * 0.6f, 0.0f, 0.0f, false, 1.0f);
+
+        auto drawBtn = [&](Rectangle r, const char* label, Color c, float fillA) {
+            DrawRectangleRounded(r, 0.3f, 6, Fade(c, fillA));
+            DrawRectangleRoundedLines(r, 0.3f, 6, Fade(c, 0.7f));
+            font.Draw(label, r.x + r.width * 0.5f, r.y + 17.0f, 24, c, true, true);
+        };
+        bool muted = IsAudioMutedJS() != 0;
+        drawBtn(GetModeBtnRect(), isDailyMode ? "DAILY" : "CLASSIC", modeCol, 0.16f);
+        drawBtn(GetMuteBtnRect(), muted ? "SFX OFF" : "SFX ON", muted ? RED : NEON_CYAN, muted ? 0.18f : 0.14f);
+        drawBtn(GetRestartBtnRect(), "RESTART", { 255, 110, 110, 255 }, 0.15f);
+        drawBtn(GetNameBtnRect(), "NAME", WHITE, 0.10f);
+
+        font.Draw("Click: drop    H / Right-click: hold", L, topPad + 664.0f, 22, Fade(GRAY, 0.95f), false, false);
+        font.Draw("D: daily    M: sound    R: restart", L, topPad + 698.0f, 22, Fade(GRAY, 0.95f), false, false);
+        font.Draw("A Sabtain Ali production", L, scrH - bottomPad - 48.0f, 22, Fade(WHITE, 0.45f), false, false);
+
+        DrawEvolutionRing(boxX, boxY);
+
+        // ---- Right panel ----
+        font.Draw("GLOBAL NETWORK", R, topPad + 30.0f, 30, NEON_CYAN, false, true);
+        DrawLine((int)R, (int)(topPad + 74.0f), (int)rEdge, (int)(topPad + 74.0f), Fade(NEON_CYAN, 0.3f));
+        font.Draw("Total Players", R, topPad + 92.0f, 22, GRAY, false, false);
+        font.DrawDynamic(std::to_string(GetTotalPlayersJS()), R, topPad + 122.0f, 40, WHITE, false, true);
+
+        int boardCount = GetBoardCountJS(isDailyMode ? 1 : 0);
+        font.Draw(isDailyMode ? "DAILY TOP 5" : "CLASSIC TOP 5", R, topPad + 196.0f, 24, modeCol, false, true);
+        DrawLine((int)R, (int)(topPad + 230.0f), (int)rEdge, (int)(topPad + 230.0f), Fade(WHITE, 0.15f));
+        if (boardCount == 0) {
+            font.Draw("Be the first to score!", R, topPad + 246.0f, 22, GRAY, false, false);
+        } else {
+            int rows = std::min(5, boardCount);
+            for (int i = 0; i < rows; i++) {
+                char nb[32] = { 0 };
+                int isSelf = 0;
+                int sc = GetBoardEntryJS(isDailyMode ? 1 : 0, i, nb, 32, &isSelf);
+                float ry = topPad + 246.0f + i * 40.0f;
+                Color rowCol = isSelf ? NEON_CYAN : (i == 0 ? NEON_GOLD : WHITE);
+                font.Draw(std::to_string(i + 1) + ". " + std::string(nb), R, ry, 24, rowCol, false, isSelf || i == 0);
+                font.DrawDynamic(std::to_string(sc), rEdge, ry, 24, rowCol, false, true, true);
+            }
+        }
+
+        font.Draw("LIVE MERGE FEED", R, topPad + 470.0f, 24, NEON_CYAN, false, true);
+        DrawLine((int)R, (int)(topPad + 504.0f), (int)rEdge, (int)(topPad + 504.0f), Fade(WHITE, 0.15f));
+        for (int i = 0; i < 5; i++) {
+            char tb[64] = { 0 };
+            GetTickerEntryJS(i, tb, 64);
+            if (tb[0] != 0) {
+                std::string line(tb);
+                if (line.size() > 31) line = line.substr(0, 29) + "...";
+                font.Draw(line, R, topPad + 520.0f + i * 38.0f, 22, Fade(WHITE, 0.9f - i * 0.12f), false, false);
+            }
         }
     }
 
@@ -1801,9 +1959,12 @@ public:
         EndBlendMode();
 
         for (const auto& t : texts) {
-            font.DrawDynamic(t.text, t.p.x + camOff.x, t.p.y + camOff.y, 22, Fade(t.c, t.life / t.maxLife), true, true);
+            font.DrawDynamic(t.text, t.p.x + camOff.x, t.p.y + camOff.y, isWide ? 30 : 22, Fade(t.c, t.life / t.maxLife), true, true);
         }
 
+        if (isWide) {
+            DrawWideHud(boxX, boxY);
+        } else {
         font.Draw("SCORE:", 24, topPad + 12.0f, 24, Fade(WHITE, 0.75f), false, true);
         font.DrawDynamic(std::to_string(score), 124, topPad + 12.0f, 26, WHITE, false, true);
         font.Draw("HIGH:", 24, topPad + 44.0f, 17, GRAY, false, false);
@@ -1933,20 +2094,25 @@ public:
 
             font.Draw("A Sabtain Ali production", scrW * 0.5f, scrH - bottomPad - 28.0f, 16, Fade(WHITE, 0.45f), true, false);
         }
+        }
 
         float overlayH = isPortrait ? (boxY + BOX_H + 48.0f) : (float)scrH;
+        float overlayX = isWide ? WIDE_PANEL_W : 0.0f;
+        float overlayW = isWide ? ((float)WIDE_W - 2.0f * WIDE_PANEL_W) : 720.0f;
+        float cx = GetPlayCenterX();
+        int subSize = isWide ? 30 : 22;
         Color overlayBg = Fade(BLACK, 0.78f);
 
         if (state == TITLE) {
-            DrawRectangle(0, 0, 720, (int)overlayH, overlayBg);
-            font.Draw("NEON SHAPE-MERGE", 360.0f, boxY + 290.0f, 42, NEON_CYAN, true, true);
-            font.Draw("TAP TO START", 360.0f, boxY + 370.0f, 22, WHITE, true, true);
+            DrawRectangle((int)overlayX, 0, (int)overlayW, (int)overlayH, overlayBg);
+            font.Draw("NEON SHAPE-MERGE", cx, boxY + 290.0f, isWide ? 52 : 42, NEON_CYAN, true, true);
+            font.Draw("TAP TO START", cx, boxY + 370.0f, subSize, WHITE, true, true);
         } else if (state == GAMEOVER) {
-            DrawRectangle(0, 0, 720, (int)overlayH, overlayBg);
-            font.Draw("GAME OVER", 360.0f, boxY + 260.0f, 48, RED, true, true);
-            font.Draw(isDailyMode ? "DAILY FINAL SCORE" : "FINAL SCORE", 360.0f, boxY + 334.0f, 22, GRAY, true, true);
-            font.DrawDynamic(std::to_string(score), 360.0f, boxY + 370.0f, 38, NEON_CYAN, true, true);
-            font.Draw("TAP TO RESTART", 360.0f, boxY + 438.0f, 20, WHITE, true, false);
+            DrawRectangle((int)overlayX, 0, (int)overlayW, (int)overlayH, overlayBg);
+            font.Draw("GAME OVER", cx, boxY + 260.0f, isWide ? 60 : 48, RED, true, true);
+            font.Draw(isDailyMode ? "DAILY FINAL SCORE" : "FINAL SCORE", cx, boxY + 334.0f, subSize, GRAY, true, true);
+            font.DrawDynamic(std::to_string(score), cx, boxY + 374.0f, isWide ? 48 : 38, NEON_CYAN, true, true);
+            font.Draw("TAP TO RESTART", cx, boxY + 448.0f, subSize, WHITE, true, false);
         }
 
         EndTextureMode();
@@ -1973,7 +2139,13 @@ void UpdateDrawFrame() {
 
 int main() {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+#if defined(PLATFORM_WEB)
+    int initW = EM_ASM_INT({ return Math.max(320, Math.floor(window.innerWidth || 1020)); });
+    int initH = EM_ASM_INT({ return Math.max(240, Math.floor(window.innerHeight || 960)); });
+    InitWindow(initW, initH, "Neon Shape-Merge");
+#else
     InitWindow(1020, 960, "Neon Shape-Merge");
+#endif
     SetTargetFPS(60);
 
     game = new Game();
