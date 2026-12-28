@@ -141,18 +141,19 @@
             cursor: pointer;
             letter-spacing: 0.5px;
         }
-        #name-cancel {
+        #name-cancel, #name-guest {
             display: none;
             padding: 12px 16px;
             border: 1px solid rgba(255, 255, 255, 0.25);
             border-radius: 10px;
             background: transparent;
-            color: rgba(255, 255, 255, 0.8);
+            color: rgba(255, 255, 255, 0.85);
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
+            white-space: nowrap;
         }
-        #name-submit:active, #name-cancel:active {
+        #name-submit:active, #name-cancel:active, #name-guest:active {
             transform: scale(0.98);
         }
     </style>
@@ -170,6 +171,7 @@
             </div>
             <div class="modal-actions">
                 <button id="name-cancel" type="button">CANCEL</button>
+                <button id="name-guest" type="button">PLAY AS GUEST</button>
                 <button id="name-submit" type="button">SAVE &amp; PLAY</button>
             </div>
         </div>
@@ -205,9 +207,13 @@
                 if (evt === 'keydown' && e.key === 'Enter') {
                     e.preventDefault();
                     if (window._submitNameModal) window._submitNameModal();
-                } else if (evt === 'keydown' && e.key === 'Escape' && window.neonUsername) {
+                } else if (evt === 'keydown' && e.key === 'Escape') {
                     e.preventDefault();
-                    if (window._closeNameModal) window._closeNameModal();
+                    if (window.neonUsername && window._closeNameModal) {
+                        window._closeNameModal();
+                    } else if (window._playAsGuestModal) {
+                        window._playAsGuestModal();
+                    }
                 }
                 e.stopImmediatePropagation();
             }, true);
@@ -742,6 +748,7 @@
             const clearBtn = document.getElementById('name-clear');
             const submitBtn = document.getElementById('name-submit');
             const cancelBtn = document.getElementById('name-cancel');
+            const guestBtn = document.getElementById('name-guest');
 
             window._closeNameModal = function() {
                 modal.classList.remove('open');
@@ -756,12 +763,20 @@
                 window.registerPlayerProfile(chosen);
             };
 
+            window._playAsGuestModal = function() {
+                window.NeonAudio.unlock();
+                const guestName = sanitizeName("");
+                window._closeNameModal();
+                window.registerPlayerProfile(guestName);
+            };
+
             clearBtn.addEventListener('click', function() {
                 input.value = "";
                 input.focus();
             });
             submitBtn.addEventListener('click', window._submitNameModal);
             cancelBtn.addEventListener('click', window._closeNameModal);
+            guestBtn.addEventListener('click', window._playAsGuestModal);
         }
 
         window.openNameModal = function(isEdit) {
@@ -769,8 +784,10 @@
             const modal = document.getElementById('name-modal');
             const input = document.getElementById('name-input');
             const cancelBtn = document.getElementById('name-cancel');
+            const guestBtn = document.getElementById('name-guest');
             input.value = isEdit ? (window.neonUsername || "") : "";
             cancelBtn.style.display = isEdit ? "block" : "none";
+            guestBtn.style.display = isEdit ? "none" : "block";
             modal.classList.add('open');
             window.neonModalOpen = true;
             setTimeout(function() {
