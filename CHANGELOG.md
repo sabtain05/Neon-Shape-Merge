@@ -16,3 +16,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Prevented Arrow keys, Space, PageUp/PageDown, Home/End, mouse wheel, and non-modal touchmove from scrolling host pages around embedded iframes.
 - Hardened Web Audio `AudioContext` recovery for iOS on `touchend`, `click`, and `visibilitychange`.
 - Wrapped Firebase RTDB requests in an 8-second `AbortController` timeout so blocked or offline requests fail silently without stalling gameplay.
+### Fixed
