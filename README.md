@@ -85,6 +85,7 @@ At the top of `main.cpp`, you can tune physics and pacing via `constexpr` values
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for a full list of releases and notable changes.
+
 ---
 
 <div align="center">
