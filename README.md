@@ -19,6 +19,7 @@ A zero-asset, 100% procedural 2D physics drop-and-merge puzzle game inspired by 
 * **Tactical Controls & Persistence**: `HOLD` / swap slot (1 swap per drop), `NEXT` orb preview, ghost landing trajectory, 10-tier Evolution Ring ladder, and automatic `localStorage` persistence for high scores and in-progress board state.
 * **Global Network & Live Leaderboards**: Powered by Firebase Realtime Database with a non-blocking neon username modal (including a **Play as Guest** option), indexed Classic & Daily Top 5 leaderboards, a live **Next Rival** HUD tracker, a real-time **Live Merge Feed** for Tier 8+ merges and Supernovas, silent timeout handling, and automatic retry of failed score submissions.
 * **Responsive Cross-Platform Layout**: Dynamically adapts between `1600x860` 16:9 widescreen (for embedded 800×450 iframes), `1020x960` classic desktop, and `720px`-wide dynamic-height mobile portrait with `env(safe-area-inset-top/bottom)` notch support, synced GLFW web hitboxes, and touch drag-to-aim / release-to-drop controls.
+* **Iframe & Portal Ready**: Prevents host-page scrolling on Arrow, Space, PageUp/Down, wheel, and non-modal touchmove inputs, and ships as a ~460 KB 3-file WebAssembly bundle in `public/`.
 
 ## Controls
 
