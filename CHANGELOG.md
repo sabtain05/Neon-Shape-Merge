@@ -8,3 +8,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Created `CHANGELOG.md` to track project releases and updates.
 
 ## [1.2.0] - 2026-12-28
+### Added
