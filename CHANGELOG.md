@@ -22,3 +22,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Removed placeholder `VercelDev` stub name from desktop fallback data.
 
 ## [1.1.0] - 2026-12-27
+### Added
