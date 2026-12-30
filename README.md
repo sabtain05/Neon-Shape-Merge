@@ -83,6 +83,7 @@ At the top of `main.cpp`, you can tune physics and pacing via `constexpr` values
 * `LVL_R` & `LVL_C`: Radius scaling and neon colors across all 10 merge tiers.
 
 ## Changelog
+
 ---
 
 <div align="center">
