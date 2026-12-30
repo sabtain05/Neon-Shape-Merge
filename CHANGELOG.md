@@ -25,3 +25,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 ### Added
 - Automatic retry queue with exponential backoff and `localStorage` persistence for failed leaderboard score submissions (PR #1).
 - Right-aligned score rendering in `DrawDynamic` and automatic leaderboard username sync on profile update.
+- Enhanced username modal with clear button, cancel button, and keyboard handling.
