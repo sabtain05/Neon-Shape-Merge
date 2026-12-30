@@ -61,6 +61,7 @@ g++ main.cpp -o NeonShapeMerge.exe -O2 -Wall -lraylib -lopengl32 -lgdi32 -lwinmm
 em++ -o public/index.html main.cpp -Os -Wall raylib/src/libraylib.web.a -Iraylib/src -Lraylib/src -s USE_GLFW=3 -s FULL_ES2=1 -s ALLOW_MEMORY_GROWTH=1 --shell-file shell.html -DPLATFORM_WEB
 ```
 Or on Linux/macOS (with `emsdk` activated), run the included build script:
+```bash
 3. Preview locally:
 ```powershell
 python -m http.server 8000 --directory public
