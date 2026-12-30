@@ -63,6 +63,7 @@ em++ -o public/index.html main.cpp -Os -Wall raylib/src/libraylib.web.a -Iraylib
 Or on Linux/macOS (with `emsdk` activated), run the included build script:
 ```bash
 RAYLIB_SRC=/path/to/raylib/src ./build_web.sh
+```
 3. Preview locally:
 ```powershell
 python -m http.server 8000 --directory public
