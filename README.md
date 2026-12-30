@@ -1,6 +1,6 @@
 # Neon Shape-Merge
 
-A zero-asset, 100% procedural 2D physics drop-and-merge puzzle game inspired by Suika Game and 2048. Built in C++17 with [Raylib](https://www.raylib.com/), custom GLSL shaders, a procedural Web Audio synthesizer, and a WebAssembly port via Emscripten for static hosting on Vercel.
+A zero-asset, 100% procedural 2D physics drop-and-merge puzzle game inspired by Suika Game and 2048. Built in C++17 with [Raylib](https://www.raylib.com/), custom GLSL shaders, a procedural Web Audio synthesizer, and a WebAssembly port via Emscripten for Vercel and embedded web portals (such as CrazyGames).
 
 ## Play Live
 
