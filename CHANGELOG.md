@@ -17,3 +17,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Hardened Web Audio `AudioContext` recovery for iOS on `touchend`, `click`, and `visibilitychange`.
 - Wrapped Firebase RTDB requests in an 8-second `AbortController` timeout so blocked or offline requests fail silently without stalling gameplay.
 ### Fixed
+- Synced Emscripten GLFW window dimensions on web init and resize (`InitWindow` + `SetWindowSize`) so canvas button hitboxes align 1:1.
