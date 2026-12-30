@@ -21,3 +21,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Cleared vertical spacing between the `NEXT RIVAL` indicator and the `HOLD` box border in widescreen mode.
 - Removed placeholder `VercelDev` stub name from desktop fallback data.
 
+## [1.1.0] - 2026-12-27
