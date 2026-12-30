@@ -10,3 +10,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 ## [1.2.0] - 2026-12-28
 ### Added
 - 16:9 widescreen HUD layout (`1600x860` logical) so all HUD text stays >= 11 CSS px inside 800x450 embedded iframes.
+- **Play as Guest** button and `Escape` shortcut on the initial `NEON NETWORK` username modal.
