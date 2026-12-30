@@ -17,7 +17,7 @@ A zero-asset, 100% procedural 2D physics drop-and-merge puzzle game inspired by 
 * **Procedural Web Audio Synth**: Full-volume, dynamics-compressed Web Audio API synthesizer bridged via `EM_JS` with velocity-scaled collision clinks, ascending pentatonic combo chimes, sub-bass merge punches, Supernova chords, iOS `AudioContext` recovery on `touchend`/`visibilitychange`, and a persistent `SFX ON/OFF` toggle.
 * **Daily Seeded Challenge**: Deterministic `Xoshiro128` PRNG seeded by UTC date (`YYYYMMDD`) so every player worldwide gets the exact same drop sequence for 24 hours.
 * **Tactical Controls & Persistence**: `HOLD` / swap slot (1 swap per drop), `NEXT` orb preview, ghost landing trajectory, 10-tier Evolution Ring ladder, and automatic `localStorage` persistence for high scores and in-progress board state.
-* **Global Network & Live Leaderboards**: Powered by Firebase Realtime Database with a non-blocking neon username modal, indexed Classic & Daily Top 5 leaderboards, a live **Next Rival** HUD tracker, and a real-time **Live Merge Feed** for Tier 8+ merges and Supernovas.
+* **Global Network & Live Leaderboards**: Powered by Firebase Realtime Database with a non-blocking neon username modal (including a **Play as Guest** option), indexed Classic & Daily Top 5 leaderboards, a live **Next Rival** HUD tracker, a real-time **Live Merge Feed** for Tier 8+ merges and Supernovas, silent timeout handling, and automatic retry of failed score submissions.
 * **Responsive Cross-Platform Layout**: Dynamically adapts between `1020x960` widescreen desktop and `720px`-wide dynamic-height mobile portrait with `env(safe-area-inset-top/bottom)` notch support and touch drag-to-aim / release-to-drop controls.
 
 ## Controls
