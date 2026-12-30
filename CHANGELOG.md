@@ -13,3 +13,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - **Play as Guest** button and `Escape` shortcut on the initial `NEON NETWORK` username modal.
 - Reproducible Emscripten build script (`build_web.sh`) outputting the ~460 KB bundle into `public/`.
 ### Changed
+- Prevented Arrow keys, Space, PageUp/PageDown, Home/End, mouse wheel, and non-modal touchmove from scrolling host pages around embedded iframes.
