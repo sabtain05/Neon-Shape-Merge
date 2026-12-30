@@ -7,3 +7,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 - Documented CrazyGames-ready features and `build_web.sh` workflow in `README.md`.
 - Created `CHANGELOG.md` to track project releases and updates.
 
+## [1.2.0] - 2026-12-28
