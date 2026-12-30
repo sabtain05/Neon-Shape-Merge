@@ -23,3 +23,4 @@ All notable changes to **Neon Shape-Merge** are documented in this file.
 
 ## [1.1.0] - 2026-12-27
 ### Added
+- Automatic retry queue with exponential backoff and `localStorage` persistence for failed leaderboard score submissions (PR #1).
